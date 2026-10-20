@@ -19,7 +19,8 @@
 
 ## Recent Changelog
 
-- 2026-10-21: **Appearance panel.** Palette button in the top-left corner of each sticker and board opens a popover for background color (presets + custom picker), text color, font style (7 styles + italic), size, opacity, sticker position, and hiding done tasks. New optional `boards.json` fields: `customColor`, `textColor`, `fontStyle`, `italic`.
+- 2026-10-21: **Stickies-style menu bar, English UI.** Appearance settings moved from the sticker popover to the menu bar: File, Edit, Font (font styles, Italic, Bigger/Smaller, Text Color), Color (note colors, Custom Color…, Opacity), Window (sticker position), Help. Menus act on the focused sticker or the board open in the main window. All UI text is now English.
+- 2026-10-21: **Appearance panel.** (Replaced by the menu bar the same day.) Palette button in the top-left corner of each sticker and board opened a popover for background color (presets + custom picker), text color, font style (7 styles + italic), size, opacity, sticker position, and hiding done tasks. New optional `boards.json` fields: `customColor`, `textColor`, `fontStyle`, `italic`.
 - 2026-10-21: **First version.** Boards → sections → tasks → subtasks with checkboxes and side notes; desktop/normal/always-on-top stickers; menu bar item; launch at login; JSON persistence.
 - 2026-10-21: **Road documentation model applied.**
 

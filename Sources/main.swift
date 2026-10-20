@@ -44,9 +44,9 @@ enum StickyLevel: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .desktop: return "Masaüstünde (pencerelerin arkasında)"
-        case .normal: return "Normal pencere gibi"
-        case .floating: return "Her zaman en üstte"
+        case .desktop: return "On Desktop (behind windows)"
+        case .normal: return "Normal Window"
+        case .floating: return "Float on Top"
         }
     }
 }
@@ -56,13 +56,13 @@ enum NoteColor: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .blue: return "Mavi"
-        case .yellow: return "Sarı"
-        case .pink: return "Pembe"
-        case .green: return "Yeşil"
-        case .purple: return "Mor"
-        case .orange: return "Turuncu"
-        case .gray: return "Gri"
+        case .blue: return "Blue"
+        case .yellow: return "Yellow"
+        case .pink: return "Pink"
+        case .green: return "Green"
+        case .purple: return "Purple"
+        case .orange: return "Orange"
+        case .gray: return "Gray"
         }
     }
     var color: Color {
@@ -83,13 +83,13 @@ enum FontStyle: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .system: return "Sistem"
-        case .rounded: return "Yuvarlak"
+        case .system: return "System"
+        case .rounded: return "Rounded"
         case .serif: return "Serif"
-        case .mono: return "Daktilo"
-        case .marker: return "Keçeli"
-        case .noteworthy: return "El yazısı"
-        case .chalkboard: return "Tebeşir"
+        case .mono: return "Typewriter"
+        case .marker: return "Marker Felt"
+        case .noteworthy: return "Noteworthy"
+        case .chalkboard: return "Chalkboard"
         }
     }
 
@@ -110,7 +110,7 @@ enum FontStyle: String, Codable, CaseIterable, Identifiable {
 
 struct Board: Identifiable, Codable, Equatable {
     var id = UUID()
-    var name = "Yeni Pano"
+    var name = "New Board"
     var color: NoteColor = .yellow
     /// Hex like "#A1B2C3"; overrides `color` when set.
     var customColor: String?
@@ -224,7 +224,7 @@ final class Store: ObservableObject {
             } else {
                 // Keep the unreadable file instead of overwriting it.
                 let backup = fileURL.deletingLastPathComponent()
-                    .appendingPathComponent("boards-yedek-\(Int(Date().timeIntervalSince1970)).json")
+                    .appendingPathComponent("boards-backup-\(Int(Date().timeIntervalSince1970)).json")
                 try? FileManager.default.moveItem(at: fileURL, to: backup)
                 boards = Sample.boards
             }
@@ -249,7 +249,7 @@ final class Store: ObservableObject {
         let colors = NoteColor.allCases
         var board = Board()
         board.color = colors[boards.count % colors.count]
-        board.sections = [TaskSection(title: "Başlık")]
+        board.sections = [TaskSection(title: "Heading")]
         boards.append(board)
         selectedBoardID = board.id
         return board.id
@@ -377,13 +377,13 @@ extension EnvironmentValues {
     }
 }
 
-func confirm(_ title: String, _ info: String, button: String = "Sil") -> Bool {
+func confirm(_ title: String, _ info: String, button: String = "Delete") -> Bool {
     let alert = NSAlert()
     alert.messageText = title
     alert.informativeText = info
     alert.alertStyle = .warning
     alert.addButton(withTitle: button)
-    alert.addButton(withTitle: "Vazgeç")
+    alert.addButton(withTitle: "Cancel")
     return alert.runModal() == .alertFirstButtonReturn
 }
 
@@ -413,7 +413,7 @@ struct TaskRow: View {
                 }
                 .buttonStyle(.plain)
 
-                TextField("Görev", text: $item.title)
+                TextField("Task", text: $item.title)
                     .textFieldStyle(.plain)
                     .font(style.font())
                     .strikethrough(item.done, color: ink.opacity(0.4))
@@ -423,16 +423,16 @@ struct TaskRow: View {
 
                 HStack(spacing: 4) {
                     Button(action: addChild) { Image(systemName: "plus.circle") }
-                        .help("Alt görev ekle")
+                        .help("Add subtask")
                     Button(action: onDelete) { Image(systemName: "trash") }
-                        .help("Sil")
+                        .help("Delete")
                 }
                 .buttonStyle(.plain)
                 .font(.system(size: style.size - 1))
                 .foregroundStyle(ink.opacity(0.45))
                 .opacity(hovering ? 1 : 0)
 
-                TextField(hovering ? "not" : "", text: $item.note)
+                TextField(hovering ? "note" : "", text: $item.note)
                     .textFieldStyle(.plain)
                     .font(style.font(-1))
                     .foregroundStyle(ink.opacity(0.6))
@@ -442,11 +442,11 @@ struct TaskRow: View {
             .contentShape(Rectangle())
             .onHover { hovering = $0 }
             .contextMenu {
-                Button("Alt görev ekle", action: addChild)
-                Button("Yukarı taşı") { onMove(-1) }
-                Button("Aşağı taşı") { onMove(1) }
+                Button("Add Subtask", action: addChild)
+                Button("Move Up") { onMove(-1) }
+                Button("Move Down") { onMove(1) }
                 Divider()
-                Button("Sil", role: .destructive, action: onDelete)
+                Button("Delete", role: .destructive, action: onDelete)
             }
 
             if !item.children.isEmpty {
@@ -516,7 +516,7 @@ struct SectionView: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(ink.opacity(0.5))
 
-                TextField("Başlık", text: $section.title)
+                TextField("Heading", text: $section.title)
                     .textFieldStyle(.plain)
                     .font(style.font(1, weight: .semibold))
                     .underline()
@@ -534,15 +534,15 @@ struct SectionView: View {
                 Group {
                     Button { addTask(atTop: false) } label: { Image(systemName: "plus") }
                         .buttonStyle(.plain)
-                        .help("Görev ekle")
+                        .help("Add task")
                     Menu {
-                        Button("Görev ekle") { addTask(atTop: false) }
-                        Button("Tamamlananları temizle") { removeDone() }
+                        Button("Add Task") { addTask(atTop: false) }
+                        Button("Clear Completed") { removeDone() }
                         Divider()
-                        Button("Yukarı taşı") { onMove(-1) }
-                        Button("Aşağı taşı") { onMove(1) }
+                        Button("Move Up") { onMove(-1) }
+                        Button("Move Down") { onMove(1) }
                         Divider()
-                        Button("Başlığı sil", role: .destructive) { deleteSection() }
+                        Button("Delete Heading", role: .destructive) { deleteSection() }
                     } label: {
                         Image(systemName: "ellipsis")
                     }
@@ -597,8 +597,8 @@ struct SectionView: View {
     }
 
     private func deleteSection() {
-        let name = section.title.isEmpty ? "Bu başlık" : "“\(section.title)”"
-        if section.items.isEmpty || confirm("\(name) silinsin mi?", "İçindeki tüm görevler de silinir.") {
+        let name = section.title.isEmpty ? "This heading" : "“\(section.title)”"
+        if section.items.isEmpty || confirm("Delete \(name)?", "All of its tasks will be deleted too.") {
             onDelete()
         }
     }
@@ -628,7 +628,7 @@ struct BoardView: View {
                     )
                 }
                 Button(action: addSection) {
-                    Label("Başlık ekle", systemImage: "plus")
+                    Label("Add Heading", systemImage: "plus")
                         .font(board.style.font(-1))
                 }
                 .buttonStyle(.plain)
@@ -650,143 +650,6 @@ struct BoardView: View {
     }
 }
 
-// MARK: - Appearance settings
-
-struct Swatch: View {
-    let color: Color
-    let selected: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Circle()
-                .fill(color)
-                .frame(width: 20, height: 20)
-                .overlay(Circle().stroke(Color.primary.opacity(0.25)))
-                .overlay(Circle().stroke(Color.accentColor, lineWidth: 2).padding(-3).opacity(selected ? 1 : 0))
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-/// Popover opened from the palette button in the top-left corner of a sticker or board.
-struct AppearancePanel: View {
-    @Binding var board: Board
-
-    private let inkPresets = ["#000000", "#48484A", "#1F3A93", "#7A1F1F", "#1E5E3A", "#FFFFFF"]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            group("Arka plan rengi") {
-                HStack(spacing: 9) {
-                    ForEach(NoteColor.allCases) { c in
-                        Swatch(color: c.color, selected: board.customColor == nil && board.color == c) {
-                            board.color = c
-                            board.customColor = nil
-                        }
-                        .help(c.label)
-                    }
-                    ColorPicker("", selection: backgroundBinding, supportsOpacity: false)
-                        .labelsHidden()
-                        .help("Özel renk seç")
-                }
-            }
-
-            group("Yazı rengi") {
-                HStack(spacing: 9) {
-                    ForEach(inkPresets, id: \.self) { hex in
-                        Swatch(color: Color(hex: hex) ?? .black, selected: (board.textColor ?? "#000000") == hex) {
-                            board.textColor = hex == "#000000" ? nil : hex
-                        }
-                    }
-                    ColorPicker("", selection: inkBinding, supportsOpacity: false)
-                        .labelsHidden()
-                        .help("Özel yazı rengi seç")
-                }
-            }
-
-            group("Yazı tipi") {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 6)], spacing: 6) {
-                    ForEach(FontStyle.allCases) { f in
-                        let selected = board.fontStyle == f
-                        Button { board.fontStyle = f } label: {
-                            Text(f.label)
-                                .font(f.font(size: 13, italic: board.italic))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 6)
-                                .background(RoundedRectangle(cornerRadius: 6)
-                                    .fill(selected ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.06)))
-                                .overlay(RoundedRectangle(cornerRadius: 6)
-                                    .stroke(selected ? Color.accentColor : .clear, lineWidth: 1.5))
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                Toggle("İtalik", isOn: $board.italic)
-            }
-
-            group("Boyut ve saydamlık") {
-                HStack {
-                    Image(systemName: "textformat.size.smaller")
-                    Slider(value: $board.fontSize, in: 10...22, step: 1)
-                    Image(systemName: "textformat.size.larger")
-                    Text("\(Int(board.fontSize))").monospacedDigit().frame(width: 24, alignment: .trailing)
-                }
-                HStack {
-                    Image(systemName: "circle.lefthalf.filled")
-                    Slider(value: $board.opacity, in: 0.4...1)
-                    Text("%\(Int((board.opacity * 100).rounded()))").monospacedDigit().frame(width: 40, alignment: .trailing)
-                }
-            }
-
-            group("Sticker") {
-                Picker("Konum", selection: $board.level) {
-                    ForEach(StickyLevel.allCases) { Text($0.label).tag($0) }
-                }
-                Toggle("Tamamlananları gizle", isOn: $board.hideDone)
-            }
-        }
-        .padding(16)
-        .frame(width: 310)
-    }
-
-    private var backgroundBinding: Binding<Color> {
-        Binding(get: { board.background }, set: { board.customColor = $0.hex })
-    }
-
-    private var inkBinding: Binding<Color> {
-        Binding(get: { board.style.ink }, set: { board.textColor = $0.hex })
-    }
-
-    private func group<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Text(title)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-            content()
-        }
-    }
-}
-
-struct AppearanceButton: View {
-    @Binding var board: Board
-    var size = 13.0
-    @State private var shown = false
-
-    var body: some View {
-        Button { shown.toggle() } label: {
-            Image(systemName: "paintpalette")
-                .font(.system(size: size))
-        }
-        .buttonStyle(.plain)
-        .help("Renk ve yazı tipi")
-        .popover(isPresented: $shown, arrowEdge: .bottom) {
-            AppearancePanel(board: $board)
-        }
-    }
-}
-
 // MARK: - Sticker window content
 
 struct StickyView: View {
@@ -799,9 +662,6 @@ struct StickyView: View {
         let style = board.wrappedValue.style
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                AppearanceButton(board: board, size: style.size)
-                    .foregroundStyle(style.ink.opacity(0.55))
-                    .opacity(hovering ? 1 : 0.35)
                 Text(board.wrappedValue.name)
                     .font(style.font(2, weight: .bold))
                     .foregroundStyle(style.ink.opacity(0.8))
@@ -811,11 +671,11 @@ struct StickyView: View {
                     Button { AppDelegate.shared?.showMain(select: boardID) } label: {
                         Image(systemName: "macwindow")
                     }
-                    .help("Uygulamada aç")
+                    .help("Open in app")
                     Button { board.wrappedValue.stickyVisible = false } label: {
                         Image(systemName: "xmark")
                     }
-                    .help("Sticker'ı gizle")
+                    .help("Hide sticker")
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(style.ink.opacity(0.5))
@@ -845,29 +705,29 @@ struct MainView: View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
                 List(selection: $store.selectedBoardID) {
-                    Section("Panolar") {
+                    Section("Boards") {
                         ForEach(store.boards) { board in
                             HStack(spacing: 8) {
                                 Circle()
                                     .fill(board.background)
                                     .overlay(Circle().stroke(Color.black.opacity(0.2)))
                                     .frame(width: 11, height: 11)
-                                Text(board.name.isEmpty ? "Adsız" : board.name)
+                                Text(board.name.isEmpty ? "Untitled" : board.name)
                                 Spacer()
                                 if board.stickyVisible {
                                     Image(systemName: "pin.fill")
                                         .font(.caption2)
                                         .foregroundStyle(.secondary)
-                                        .help("Masaüstünde gösteriliyor")
+                                        .help("Shown on desktop")
                                 }
                             }
                             .tag(board.id)
                             .contextMenu {
-                                Button(board.stickyVisible ? "Masaüstünden kaldır" : "Masaüstünde göster") {
+                                Button(board.stickyVisible ? "Remove from Desktop" : "Show on Desktop") {
                                     store.binding(board.id).wrappedValue.stickyVisible.toggle()
                                 }
                                 Divider()
-                                Button("Panoyu sil", role: .destructive) { deleteBoard(board) }
+                                Button("Delete Board…", role: .destructive) { deleteBoard(board) }
                             }
                         }
                         .onMove { store.boards.move(fromOffsets: $0, toOffset: $1) }
@@ -876,7 +736,7 @@ struct MainView: View {
                 .listStyle(.sidebar)
                 Divider()
                 HStack {
-                    Button { store.addBoard() } label: { Label("Yeni pano", systemImage: "plus") }
+                    Button { store.addBoard() } label: { Label("New Board", systemImage: "plus") }
                         .buttonStyle(.borderless)
                     Spacer()
                 }
@@ -889,7 +749,7 @@ struct MainView: View {
             if let id = store.selectedBoardID, store.boards.contains(where: { $0.id == id }) {
                 BoardEditor(board: store.binding(id))
             } else {
-                Text("Soldan bir pano seç ya da yeni pano oluştur.")
+                Text("Select a board on the left or create a new one.")
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -897,7 +757,7 @@ struct MainView: View {
     }
 
     private func deleteBoard(_ board: Board) {
-        if confirm("“\(board.name)” silinsin mi?", "Bu panodaki tüm başlıklar ve görevler silinir.") {
+        if confirm("Delete “\(board.name)”?", "All headings and tasks on this board will be deleted.") {
             store.deleteBoard(board.id)
         }
     }
@@ -910,13 +770,11 @@ struct BoardEditor: View {
         let style = board.style
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                AppearanceButton(board: $board, size: 18)
-                    .foregroundStyle(style.ink.opacity(0.6))
-                TextField("Pano adı", text: $board.name)
+                TextField("Board name", text: $board.name)
                     .textFieldStyle(.plain)
                     .font(style.fontStyle.font(size: 22, weight: .bold, italic: style.italic))
                     .foregroundStyle(style.ink)
-                Toggle("Masaüstünde göster", isOn: $board.stickyVisible)
+                Toggle("Show on Desktop", isOn: $board.stickyVisible)
                     .toggleStyle(.switch)
                     .controlSize(.small)
                     .foregroundStyle(style.ink)
@@ -990,6 +848,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             host.sizingOptions = [.minSize]
             window.contentView = host
             window.minSize = NSSize(width: 600, height: 400)
+            window.delegate = self
             if !window.setFrameUsingName("MainWindow") { window.center() }
             window.setFrameAutosaveName("MainWindow")
             mainWindow = window
@@ -1075,7 +934,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 
-    // MARK: Menus
+    // MARK: Active board
+
+    /// Board the menu bar acts on: the focused sticker, else the board open in the main window.
+    private var lastActiveBoardID: UUID?
+
+    private var activeBoardID: UUID? {
+        if let key = NSApp.keyWindow {
+            if let id = stickies.first(where: { $0.value === key })?.key { return id }
+            if key === mainWindow { return store.selectedBoardID }
+        }
+        if let id = lastActiveBoardID, store.boards.contains(where: { $0.id == id }) { return id }
+        return store.selectedBoardID
+    }
+
+    private var activeContext: String {
+        if let key = NSApp.keyWindow, stickies.values.contains(where: { $0 === key }) { return "sticky" }
+        return "main"
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow else { return }
+        if let id = stickies.first(where: { $0.value === window })?.key {
+            lastActiveBoardID = id
+        } else if window === mainWindow {
+            lastActiveBoardID = store.selectedBoardID
+        }
+    }
+
+    private func updateActiveBoard(_ change: (inout Board) -> Void) {
+        guard let id = activeBoardID, let i = store.boards.firstIndex(where: { $0.id == id }) else { return }
+        change(&store.boards[i])
+    }
+
+    private var activeBoard: Board? {
+        guard let id = activeBoardID else { return nil }
+        return store.boards.first { $0.id == id }
+    }
+
+    // MARK: Status bar menu
 
     private func setupStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -1088,26 +985,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func menuNeedsUpdate(_ menu: NSMenu) {
         guard menu === statusItem.menu else { return }
         menu.removeAllItems()
-        menu.addItem(withTitle: "StickyTasks'ı Aç", action: #selector(openMain), keyEquivalent: "").target = self
+        menu.addItem(item("Open StickyTasks", #selector(openMain)))
         menu.addItem(.separator())
-        let header = NSMenuItem(title: "Masaüstünde göster", action: nil, keyEquivalent: "")
+        let header = NSMenuItem(title: "Show on Desktop", action: nil, keyEquivalent: "")
         header.isEnabled = false
         menu.addItem(header)
         for board in store.boards {
-            let item = NSMenuItem(title: board.name.isEmpty ? "Adsız" : board.name,
-                                  action: #selector(toggleSticky(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = board.id
-            item.state = board.stickyVisible ? .on : .off
-            menu.addItem(item)
+            let entry = item(board.name.isEmpty ? "Untitled" : board.name, #selector(toggleSticky(_:)))
+            entry.representedObject = board.id
+            entry.state = board.stickyVisible ? .on : .off
+            entry.image = swatch(board.background)
+            menu.addItem(entry)
         }
         menu.addItem(.separator())
-        let login = NSMenuItem(title: "Girişte otomatik başlat", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
-        login.target = self
-        login.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        menu.addItem(login)
+        menu.addItem(item("Launch at Login", #selector(toggleLaunchAtLogin)))
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Çıkış", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        menu.addItem(withTitle: "Quit StickyTasks", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     }
 
     @objc private func toggleSticky(_ sender: NSMenuItem) {
@@ -1128,42 +1021,314 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 
+    // MARK: Main menu bar
+
+    private func item(_ title: String, _ action: Selector?, _ key: String = "",
+                      _ modifiers: NSEvent.ModifierFlags = .command) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        item.keyEquivalentModifierMask = modifiers
+        item.target = self
+        return item
+    }
+
+    private func swatch(_ color: Color) -> NSImage {
+        let fill = NSColor(color)
+        return NSImage(size: NSSize(width: 14, height: 14), flipped: false) { rect in
+            let path = NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1))
+            fill.setFill()
+            path.fill()
+            NSColor.black.withAlphaComponent(0.25).setStroke()
+            path.lineWidth = 1
+            path.stroke()
+            return true
+        }
+    }
+
+    private func nsFont(_ style: FontStyle, size: CGFloat = 13) -> NSFont {
+        let system = NSFont.systemFont(ofSize: size)
+        func design(_ d: NSFontDescriptor.SystemDesign) -> NSFont {
+            system.fontDescriptor.withDesign(d).flatMap { NSFont(descriptor: $0, size: size) } ?? system
+        }
+        switch style {
+        case .system: return system
+        case .rounded: return design(.rounded)
+        case .serif: return design(.serif)
+        case .mono: return design(.monospaced)
+        case .marker: return NSFont(name: "Marker Felt", size: size) ?? system
+        case .noteworthy: return NSFont(name: "Noteworthy", size: size) ?? system
+        case .chalkboard: return NSFont(name: "Chalkboard SE", size: size) ?? system
+        }
+    }
+
+    private static let inkPresets: [(String, String?)] = [
+        ("Black", nil), ("Dark Gray", "#48484A"), ("Navy", "#1F3A93"),
+        ("Maroon", "#7A1F1F"), ("Forest", "#1E5E3A"), ("White", "#FFFFFF"),
+    ]
+
+    private static let opacities: [Double] = [1.0, 0.95, 0.85, 0.75, 0.6]
+
+    private func submenu(_ title: String, _ items: [NSMenuItem]) -> NSMenuItem {
+        let parent = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        let menu = NSMenu(title: title)
+        items.forEach(menu.addItem)
+        parent.submenu = menu
+        return parent
+    }
+
     private func buildMainMenu() {
         let mainMenu = NSMenu()
 
-        let appItem = NSMenuItem()
-        let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "StickyTasks Hakkında",
+        // StickyTasks
+        let appMenu = NSMenu(title: "StickyTasks")
+        appMenu.addItem(withTitle: "About StickyTasks",
                         action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "StickyTasks'ı Gizle", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(item("Launch at Login", #selector(toggleLaunchAtLogin)))
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Çıkış", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        appItem.submenu = appMenu
-        mainMenu.addItem(appItem)
+        appMenu.addItem(withTitle: "Hide StickyTasks", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        let hideOthers = NSMenuItem(title: "Hide Others",
+                                    action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+        hideOthers.keyEquivalentModifierMask = [.command, .option]
+        appMenu.addItem(hideOthers)
+        appMenu.addItem(withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Quit StickyTasks", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 
-        let editItem = NSMenuItem()
-        let editMenu = NSMenu(title: "Düzen")
-        editMenu.addItem(withTitle: "Geri Al", action: Selector(("undo:")), keyEquivalent: "z")
-        editMenu.addItem(withTitle: "Yinele", action: Selector(("redo:")), keyEquivalent: "Z")
+        // File
+        let fileMenu = NSMenu(title: "File")
+        fileMenu.addItem(item("New Board", #selector(newBoard), "n"))
+        fileMenu.addItem(item("New Heading", #selector(newHeading), "n", [.command, .shift]))
+        fileMenu.addItem(.separator())
+        fileMenu.addItem(item("Show on Desktop", #selector(toggleActiveSticky), "d"))
+        fileMenu.addItem(.separator())
+        let close = NSMenuItem(title: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        fileMenu.addItem(close)
+        fileMenu.addItem(item("Delete Board…", #selector(deleteActiveBoard)))
+
+        // Edit
+        let editMenu = NSMenu(title: "Edit")
+        editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        editMenu.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
         editMenu.addItem(.separator())
-        editMenu.addItem(withTitle: "Kes", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        editMenu.addItem(withTitle: "Kopyala", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        editMenu.addItem(withTitle: "Yapıştır", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        editMenu.addItem(withTitle: "Tümünü Seç", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
-        editItem.submenu = editMenu
-        mainMenu.addItem(editItem)
+        editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editMenu.addItem(.separator())
+        editMenu.addItem(item("Hide Completed", #selector(toggleHideDone), "h", [.command, .shift]))
+        editMenu.addItem(item("Clear Completed", #selector(clearCompleted)))
 
-        let windowItem = NSMenuItem()
-        let windowMenu = NSMenu(title: "Pencere")
-        windowMenu.addItem(withTitle: "Ana Pencere", action: #selector(openMain), keyEquivalent: "0").target = self
-        windowMenu.addItem(withTitle: "Küçült", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
-        windowMenu.addItem(withTitle: "Kapat", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-        windowItem.submenu = windowMenu
-        mainMenu.addItem(windowItem)
-        NSApp.windowsMenu = windowMenu
+        // Font
+        let fontMenu = NSMenu(title: "Font")
+        for style in FontStyle.allCases {
+            let entry = item(style.label, #selector(setFontStyle(_:)))
+            entry.representedObject = style.rawValue
+            entry.attributedTitle = NSAttributedString(string: style.label, attributes: [.font: nsFont(style)])
+            fontMenu.addItem(entry)
+        }
+        fontMenu.addItem(.separator())
+        fontMenu.addItem(item("Italic", #selector(toggleItalic), "i"))
+        fontMenu.addItem(.separator())
+        fontMenu.addItem(item("Bigger", #selector(fontBigger), "+"))
+        fontMenu.addItem(item("Smaller", #selector(fontSmaller), "-"))
+        fontMenu.addItem(.separator())
+        var inkItems: [NSMenuItem] = Self.inkPresets.map { name, hex in
+            let entry = item(name, #selector(setTextColor(_:)))
+            entry.representedObject = hex ?? ""
+            entry.image = swatch(hex.flatMap(Color.init(hex:)) ?? .black)
+            return entry
+        }
+        inkItems.append(.separator())
+        inkItems.append(item("Custom…", #selector(customTextColor)))
+        fontMenu.addItem(submenu("Text Color", inkItems))
 
+        // Color
+        let colorMenu = NSMenu(title: "Color")
+        for color in NoteColor.allCases {
+            let entry = item(color.label, #selector(setNoteColor(_:)))
+            entry.representedObject = color.rawValue
+            entry.image = swatch(color.color)
+            colorMenu.addItem(entry)
+        }
+        colorMenu.addItem(.separator())
+        colorMenu.addItem(item("Custom Color…", #selector(customNoteColor)))
+        colorMenu.addItem(.separator())
+        colorMenu.addItem(submenu("Opacity", Self.opacities.map { value in
+            let entry = item("\(Int(value * 100))%", #selector(setOpacity(_:)))
+            entry.representedObject = value
+            return entry
+        }))
+
+        // Window
+        let windowMenu = NSMenu(title: "Window")
+        windowMenu.addItem(item("Main Window", #selector(openMain), "0"))
+        windowMenu.addItem(.separator())
+        for level in StickyLevel.allCases {
+            let entry = item(level.label, #selector(setLevel(_:)))
+            entry.representedObject = level.rawValue
+            windowMenu.addItem(entry)
+        }
+        windowMenu.addItem(.separator())
+        windowMenu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windowMenu.addItem(withTitle: "Bring All to Front", action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
+
+        // Help
+        let helpMenu = NSMenu(title: "Help")
+        helpMenu.addItem(item("StickyTasks Help", #selector(showHelp), "?"))
+
+        for menu in [appMenu, fileMenu, editMenu, fontMenu, colorMenu, windowMenu, helpMenu] {
+            let top = NSMenuItem(title: menu.title, action: nil, keyEquivalent: "")
+            top.submenu = menu
+            mainMenu.addItem(top)
+        }
         NSApp.mainMenu = mainMenu
+        NSApp.windowsMenu = windowMenu
+        NSApp.helpMenu = helpMenu
+    }
+
+    // MARK: Menu actions
+
+    @objc private func newBoard() {
+        store.addBoard()
+        showMain(select: nil)
+    }
+
+    @objc private func newHeading() {
+        let context = activeContext
+        let heading = TaskSection()
+        updateActiveBoard { $0.sections.append(heading) }
+        store.requestFocus(heading.id, context: context)
+    }
+
+    @objc private func toggleActiveSticky() { updateActiveBoard { $0.stickyVisible.toggle() } }
+
+    @objc private func deleteActiveBoard() {
+        guard let board = activeBoard,
+              confirm("Delete “\(board.name)”?", "All headings and tasks on this board will be deleted.") else { return }
+        store.deleteBoard(board.id)
+    }
+
+    @objc private func toggleHideDone() { updateActiveBoard { $0.hideDone.toggle() } }
+
+    @objc private func clearCompleted() {
+        func prune(_ items: [TaskItem]) -> [TaskItem] {
+            items.filter { !$0.done }.map { var i = $0; i.children = prune(i.children); return i }
+        }
+        updateActiveBoard { board in
+            for i in board.sections.indices { board.sections[i].items = prune(board.sections[i].items) }
+        }
+    }
+
+    @objc private func setFontStyle(_ sender: NSMenuItem) {
+        guard let style = (sender.representedObject as? String).flatMap(FontStyle.init(rawValue:)) else { return }
+        updateActiveBoard { $0.fontStyle = style }
+    }
+
+    @objc private func toggleItalic() { updateActiveBoard { $0.italic.toggle() } }
+    @objc private func fontBigger() { updateActiveBoard { $0.fontSize = min($0.fontSize + 1, 24) } }
+    @objc private func fontSmaller() { updateActiveBoard { $0.fontSize = max($0.fontSize - 1, 10) } }
+
+    @objc private func setTextColor(_ sender: NSMenuItem) {
+        let hex = sender.representedObject as? String ?? ""
+        updateActiveBoard { $0.textColor = hex.isEmpty ? nil : hex }
+    }
+
+    @objc private func setNoteColor(_ sender: NSMenuItem) {
+        guard let color = (sender.representedObject as? String).flatMap(NoteColor.init(rawValue:)) else { return }
+        updateActiveBoard {
+            $0.color = color
+            $0.customColor = nil
+        }
+    }
+
+    @objc private func setOpacity(_ sender: NSMenuItem) {
+        guard let value = sender.representedObject as? Double else { return }
+        updateActiveBoard { $0.opacity = value }
+    }
+
+    @objc private func setLevel(_ sender: NSMenuItem) {
+        guard let level = (sender.representedObject as? String).flatMap(StickyLevel.init(rawValue:)) else { return }
+        updateActiveBoard {
+            $0.level = level
+            $0.stickyVisible = true
+        }
+    }
+
+    // MARK: Custom colors
+
+    private enum ColorTarget { case background, text }
+    private var colorTarget: (board: UUID, kind: ColorTarget)?
+
+    @objc private func customNoteColor() { openColorPanel(.background) }
+    @objc private func customTextColor() { openColorPanel(.text) }
+
+    private func openColorPanel(_ kind: ColorTarget) {
+        guard let board = activeBoard else { return }
+        colorTarget = (board.id, kind)
+        let panel = NSColorPanel.shared
+        panel.showsAlpha = false
+        panel.color = NSColor(kind == .background ? board.background : board.style.ink)
+        panel.setTarget(self)
+        panel.setAction(#selector(colorPanelChanged(_:)))
+        panel.isContinuous = true
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    @objc private func colorPanelChanged(_ panel: NSColorPanel) {
+        guard let target = colorTarget,
+              let i = store.boards.firstIndex(where: { $0.id == target.board }) else { return }
+        let hex = Color(nsColor: panel.color).hex
+        switch target.kind {
+        case .background: store.boards[i].customColor = hex
+        case .text: store.boards[i].textColor = hex
+        }
+    }
+
+    @objc private func showHelp() {
+        let alert = NSAlert()
+        alert.messageText = "StickyTasks Help"
+        alert.informativeText = """
+        • Return in a task adds a new task below it.
+        • Hover a row for + (subtask) and trash (delete); right-click to move it.
+        • Font and Color menus change the sticker or board you last clicked.
+        • Window menu sets where a sticker sits: on the desktop, as a normal window, or floating on top.
+        • The ✓ icon in the menu bar shows or hides stickers.
+        """
+        alert.runModal()
+    }
+}
+
+extension AppDelegate: NSMenuItemValidation {
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        guard let action = menuItem.action else { return true }
+        if action == #selector(toggleLaunchAtLogin) {
+            menuItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
+            return true
+        }
+        if action == #selector(openMain) || action == #selector(newBoard) || action == #selector(showHelp)
+            || action == #selector(toggleSticky(_:)) {
+            return true
+        }
+        guard let board = activeBoard else { return false }
+        let value = menuItem.representedObject
+        switch action {
+        case #selector(toggleActiveSticky): menuItem.state = board.stickyVisible ? .on : .off
+        case #selector(toggleHideDone): menuItem.state = board.hideDone ? .on : .off
+        case #selector(toggleItalic): menuItem.state = board.italic ? .on : .off
+        case #selector(setFontStyle(_:)): menuItem.state = board.fontStyle.rawValue == value as? String ? .on : .off
+        case #selector(setTextColor(_:)): menuItem.state = (board.textColor ?? "") == value as? String ? .on : .off
+        case #selector(setNoteColor(_:)):
+            menuItem.state = board.customColor == nil && board.color.rawValue == value as? String ? .on : .off
+        case #selector(customNoteColor): menuItem.state = board.customColor != nil ? .on : .off
+        case #selector(customTextColor):
+            let isPreset = Self.inkPresets.contains { ($0.1 ?? "") == (board.textColor ?? "") }
+            menuItem.state = isPreset ? .off : .on
+        case #selector(setOpacity(_:)): menuItem.state = board.opacity == value as? Double ? .on : .off
+        case #selector(setLevel(_:)):
+            menuItem.state = board.stickyVisible && board.level.rawValue == value as? String ? .on : .off
+        default: break
+        }
+        return true
     }
 }
 

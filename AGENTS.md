@@ -16,7 +16,7 @@
 - Preserve user changes. Do not revert unrelated work unless Mert explicitly asks.
 - Follow existing project patterns before adding new abstractions.
 - New `Board`/`TaskSection`/`TaskItem` fields must decode with a default so existing `boards.json` files keep loading (see [[contracts/boards-json]]).
-- UI text is Turkish.
+- UI text and menus are English (board content is whatever the user types).
 - If behavior changes, update the relevant docs and add a short dated changelog entry to `PROGRESS.md`.
 - If a decision should be remembered after the current task, add an ADR under `docs/decisions/`.
 

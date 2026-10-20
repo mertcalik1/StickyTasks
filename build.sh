@@ -18,12 +18,12 @@ xattr -cr "$APP"
 codesign --force --sign - "$APP"
 
 rm -rf build && mkdir -p build && ditto "$APP" build/StickyTasks.app
-echo "Derlendi: build/StickyTasks.app"
+echo "Built: build/StickyTasks.app"
 
 if [[ "$1" == "--install" ]]; then
   mkdir -p ~/Applications
   pkill -x StickyTasks 2>/dev/null || true
   rm -rf ~/Applications/StickyTasks.app
   ditto "$APP" ~/Applications/StickyTasks.app
-  echo "Kuruldu: ~/Applications/StickyTasks.app"
+  echo "Installed: ~/Applications/StickyTasks.app"
 fi
