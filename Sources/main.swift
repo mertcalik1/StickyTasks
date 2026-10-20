@@ -122,6 +122,7 @@ struct Board: Identifiable, Codable, Equatable {
     var opacity = 0.95
     var fontSize = 13.0
     var hideDone = false
+    var smartSort = false
     var stickyVisible = false
     var level: StickyLevel = .desktop
     var sections: [TaskSection] = []
@@ -177,9 +178,71 @@ extension Board {
         opacity = try c.decodeIfPresent(Double.self, forKey: .opacity) ?? d.opacity
         fontSize = try c.decodeIfPresent(Double.self, forKey: .fontSize) ?? d.fontSize
         hideDone = try c.decodeIfPresent(Bool.self, forKey: .hideDone) ?? d.hideDone
+        smartSort = try c.decodeIfPresent(Bool.self, forKey: .smartSort) ?? d.smartSort
         stickyVisible = try c.decodeIfPresent(Bool.self, forKey: .stickyVisible) ?? d.stickyVisible
         level = (try? c.decodeIfPresent(StickyLevel.self, forKey: .level)) ?? d.level
         sections = try c.decodeIfPresent([TaskSection].self, forKey: .sections) ?? d.sections
+    }
+}
+
+/// Puts numbered siblings with the same name in number order ("Ödev 1" before "Ödev 2")
+/// while every other item keeps its place.
+enum SmartSort {
+    /// Numbers in a title, e.g. "Week 2 part 10" → [2, 10]; nil when there are none.
+    static func numbers(in title: String) -> [Int]? {
+        var result: [Int] = []
+        var run = ""
+        for ch in title + " " {
+            if ch.isASCII, ch.isNumber {
+                run.append(ch)
+            } else if !run.isEmpty {
+                result.append(Int(run.prefix(18)) ?? 0)
+                run = ""
+            }
+        }
+        return result.isEmpty ? nil : result
+    }
+
+    /// Title with every number replaced, so "Ödev 1" and "ödev 12" share "ödev #".
+    static func baseName(_ title: String) -> String {
+        var out = ""
+        var inNumber = false
+        for ch in title.lowercased() {
+            if ch.isASCII, ch.isNumber {
+                if !inNumber { out.append("#") }
+                inNumber = true
+            } else {
+                out.append(ch)
+                inNumber = false
+            }
+        }
+        return out.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    static func ordered<T>(_ items: [T], title: (T) -> String) -> [T] {
+        var groups: [String: [Int]] = [:]
+        for (index, item) in items.enumerated() where numbers(in: title(item)) != nil {
+            groups[baseName(title(item)), default: []].append(index)
+        }
+        var result = items
+        for slots in groups.values where slots.count > 1 {
+            let sorted = slots.sorted { a, b in
+                let na = numbers(in: title(items[a]))!, nb = numbers(in: title(items[b]))!
+                return na == nb ? a < b : na.lexicographicallyPrecedes(nb)
+            }
+            for (slot, source) in zip(slots, sorted) { result[slot] = items[source] }
+        }
+        return result
+    }
+}
+
+extension Board {
+    mutating func applySmartSort() {
+        func sortItems(_ items: [TaskItem]) -> [TaskItem] {
+            SmartSort.ordered(items.map { var i = $0; i.children = sortItems(i.children); return i }, title: \.title)
+        }
+        let sorted = SmartSort.ordered(sections.map { var s = $0; s.items = sortItems(s.items); return s }, title: \.title)
+        if sorted != sections { sections = sorted }
     }
 }
 
@@ -358,12 +421,18 @@ enum Sample {
 
 private struct EditContextKey: EnvironmentKey { static let defaultValue = "main" }
 private struct HideDoneKey: EnvironmentKey { static let defaultValue = false }
+private struct ResortKey: EnvironmentKey { static let defaultValue: () -> Void = {} }
 private struct NoteStyleKey: EnvironmentKey { static let defaultValue = NoteStyle() }
 
 extension EnvironmentValues {
     var editContext: String {
         get { self[EditContextKey.self] }
         set { self[EditContextKey.self] = newValue }
+    }
+    /// Re-applies smart sort after a title edit finishes (no-op when it is off).
+    var resort: () -> Void {
+        get { self[ResortKey.self] }
+        set { self[ResortKey.self] = newValue }
     }
     var hideDone: Bool {
         get { self[HideDoneKey.self] }
@@ -391,6 +460,7 @@ struct TaskRow: View {
     @EnvironmentObject var store: Store
     @Environment(\.editContext) var context
     @Environment(\.hideDone) var hideDone
+    @Environment(\.resort) var resort
     @Environment(\.noteStyle) var style
     @Binding var item: TaskItem
     let onDelete: () -> Void
@@ -418,6 +488,7 @@ struct TaskRow: View {
                     .foregroundStyle(item.done ? ink.opacity(0.45) : ink)
                     .focused($titleFocused)
                     .onSubmit(onReturn)
+                    .onChange(of: titleFocused) { _, focused in if !focused { resort() } }
 
                 HStack(spacing: 4) {
                     Button(action: addChild) { Image(systemName: "plus.circle") }
@@ -491,6 +562,7 @@ struct SectionView: View {
     @EnvironmentObject var store: Store
     @Environment(\.editContext) var context
     @Environment(\.hideDone) var hideDone
+    @Environment(\.resort) var resort
     @Environment(\.noteStyle) var style
     @Binding var section: TaskSection
     let onDelete: () -> Void
@@ -521,6 +593,7 @@ struct SectionView: View {
                     .foregroundStyle(ink)
                     .focused($titleFocused)
                     .onSubmit { addTask(atTop: true) }
+                    .onChange(of: titleFocused) { _, focused in if !focused { resort() } }
 
                 let c = section.counts
                 if c.total > 0 {
@@ -638,6 +711,7 @@ struct BoardView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .environment(\.hideDone, board.hideDone)
+        .environment(\.resort, { if board.smartSort { board.applySmartSort() } })
         .environment(\.noteStyle, board.style)
     }
 
@@ -1147,6 +1221,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         editMenu.addItem(.separator())
         editMenu.addItem(item("Hide Completed", #selector(toggleHideDone), "h", [.command, .shift]))
         editMenu.addItem(item("Clear Completed", #selector(clearCompleted)))
+        editMenu.addItem(.separator())
+        editMenu.addItem(item("Smart Sort", #selector(toggleSmartSort)))
 
         // Font
         let fontMenu = NSMenu(title: "Font")
@@ -1230,6 +1306,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     @objc private func toggleHideDone() { updateActiveBoard { $0.hideDone.toggle() } }
+
+    @objc private func toggleSmartSort() {
+        updateActiveBoard {
+            $0.smartSort.toggle()
+            if $0.smartSort { $0.applySmartSort() }
+        }
+    }
 
     @objc private func clearCompleted() {
         func prune(_ items: [TaskItem]) -> [TaskItem] {
@@ -1364,6 +1447,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         • Hover a row for + (subtask) and trash (delete); right-click to move it.
         • Hover a sticker's top edge for smaller/bigger text and hide.
         • Font and Color menus change the sticker you clicked last.
+        • Edit ▸ Smart Sort keeps numbered tasks with the same name in order (Homework 1 before Homework 2).
         • File ▸ Export Text… saves a sticker as a Markdown checklist; Import Text… turns a text file into a sticker.
         • Hidden stickers come back from the Window menu or the ✓ icon in the menu bar.
         """
@@ -1387,6 +1471,7 @@ extension AppDelegate: NSMenuItemValidation {
         let value = menuItem.representedObject
         switch action {
         case #selector(toggleHideDone): menuItem.state = board.hideDone ? .on : .off
+        case #selector(toggleSmartSort): menuItem.state = board.smartSort ? .on : .off
         case #selector(toggleItalic): menuItem.state = board.italic ? .on : .off
         case #selector(setFontStyle(_:)): menuItem.state = board.fontStyle.rawValue == value as? String ? .on : .off
         case #selector(setTextColor(_:)): menuItem.state = (board.textColor ?? "") == value as? String ? .on : .off

@@ -3,6 +3,7 @@
 A small macOS app for checklist notes that live on your desktop like stickers.
 
 - **Stickers** (e.g. "Dersler", "Projeler") contain **headings**, headings contain **tasks** with checkboxes, and tasks can have **subtasks**.
+- **Edit ▸ Smart Sort** keeps numbered items with the same name in order: "Homework 1" moves ahead of "Homework 2", everything else stays put.
 - Each task has a small side note field for things like `%30` or `20/20`.
 - Everything is a **sticker** on the desktop — behind your windows, as a normal window, or always on top. There is no main window.
 - **File ▸ Export Text…** saves a sticker as a Markdown checklist; **Import Text…** or **New Sticker from Clipboard** turns text into a sticker.

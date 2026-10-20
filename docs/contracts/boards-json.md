@@ -21,6 +21,7 @@ A JSON array of boards:
     "opacity": 0.95,
     "fontSize": 13,
     "hideDone": false,
+    "smartSort": false,
     "stickyVisible": true,
     "level": "desktop",
     "sections": [
