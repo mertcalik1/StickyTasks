@@ -1,0 +1,27 @@
+# Local editor and OS files
+.DS_Store
+Thumbs.db
+.obsidian/
+.vscode/
+.idea/
+
+# Environment and secret files
+.env
+.env.*
+*.pem
+*.key
+*.crt
+
+# Runtime/cache output
+node_modules/
+dist/
+build/
+coverage/
+.cache/
+tmp/
+temp/
+
+
+# Build output
+*.app
+AppIcon.iconset/

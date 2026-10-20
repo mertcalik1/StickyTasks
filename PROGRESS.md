@@ -1,0 +1,29 @@
+# PROGRESS
+
+## Current Truth
+
+- Project: `StickyTasks`
+- Purpose: macOS sticky-note checklist app for course and project tasks, usable in an app window or as desktop stickers.
+- Branch: `main`
+- Runtime/stack: Swift (AppKit + SwiftUI), macOS 14+, built with `swiftc` via `build.sh`.
+- Current architecture summary: single-file app (`Sources/main.swift`). A `Store` holds boards and saves them to JSON; an `AppDelegate` owns the main window, one borderless sticker window per visible board, and a menu bar item. See [[architecture/overview]].
+- Code validation: `./build.sh` compiles cleanly; manual check via `./build.sh --install`.
+- Docs-only validation: Review Markdown files, links, and wikilinks.
+- Secret/link checks: Check that no real tokens, passwords, private keys, production hostnames, or private config values are present.
+
+## Active Follow-ups
+
+- No automated tests yet.
+- No app icon yet (`build.sh` copies `AppIcon.icns` if one is added).
+- Optional: a read-only WidgetKit widget would need an Xcode project and signing (see [[decisions/0002-native-sticker-windows]]).
+
+## Recent Changelog
+
+- 2026-10-21: **Appearance panel.** Palette button in the top-left corner of each sticker and board opens a popover for background color (presets + custom picker), text color, font style (7 styles + italic), size, opacity, sticker position, and hiding done tasks. New optional `boards.json` fields: `customColor`, `textColor`, `fontStyle`, `italic`.
+- 2026-10-21: **First version.** Boards → sections → tasks → subtasks with checkboxes and side notes; desktop/normal/always-on-top stickers; menu bar item; launch at login; JSON persistence.
+- 2026-10-21: **Road documentation model applied.**
+
+## Archive
+
+- Older detailed entries belong in `docs/history/progress-archive.md`.
+- Archive files are only for understanding history; they are not current truth.
