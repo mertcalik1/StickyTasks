@@ -3,7 +3,7 @@
 ## Project Identity
 
 - Project name: `StickyTasks`
-- Purpose: macOS sticky-note checklist app — boards of headed sections with checkbox tasks and subtasks, editable in a main window or as stickers pinned to the desktop.
+- Purpose: macOS sticky-note checklist app — desktop stickers with headed sections of checkbox tasks and subtasks, edited in place (no main window).
 - Primary stack/runtime: Swift 6 toolchain in Swift 5 mode, AppKit + SwiftUI, macOS 14+, Apple silicon. No Xcode project; built with `swiftc`.
 - Owner/context: Mert
 
