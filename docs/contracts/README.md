@@ -19,6 +19,7 @@ This folder is for public API, data model, schema, wire format, and cross-projec
 ## Notes
 
 - [[contracts/boards-json]]
+- [[contracts/text-format]]
 
 ## Related
 

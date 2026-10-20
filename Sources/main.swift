@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import ServiceManagement
+import UniformTypeIdentifiers
 import SwiftUI
 
 // MARK: - Model
@@ -110,7 +111,7 @@ enum FontStyle: String, Codable, CaseIterable, Identifiable {
 
 struct Board: Identifiable, Codable, Equatable {
     var id = UUID()
-    var name = "New Board"
+    var name = "New Sticker"
     var color: NoteColor = .yellow
     /// Hex like "#A1B2C3"; overrides `color` when set.
     var customColor: String?
@@ -206,7 +207,6 @@ final class Store: ObservableObject {
     static let shared = Store()
 
     @Published var boards: [Board] = [] { didSet { scheduleSave() } }
-    @Published var selectedBoardID: UUID?
     @Published var focusRequest: FocusRequest?
 
     private var saveWork: DispatchWorkItem?
@@ -231,7 +231,6 @@ final class Store: ObservableObject {
         } else {
             boards = Sample.boards
         }
-        selectedBoardID = boards.first?.id
         saveNow()
     }
 
@@ -245,20 +244,19 @@ final class Store: ObservableObject {
     }
 
     @discardableResult
-    func addBoard() -> UUID {
-        let colors = NoteColor.allCases
-        var board = Board()
-        board.color = colors[boards.count % colors.count]
-        board.sections = [TaskSection(title: "Heading")]
+    func addBoard(_ template: Board? = nil) -> UUID {
+        var board = template ?? Board()
+        if template == nil {
+            let colors = NoteColor.allCases
+            board.color = colors[boards.count % colors.count]
+            board.sections = [TaskSection(title: "Heading")]
+        }
+        board.stickyVisible = true
         boards.append(board)
-        selectedBoardID = board.id
         return board.id
     }
 
-    func deleteBoard(_ id: UUID) {
-        boards.remove(id: id)
-        if selectedBoardID == id { selectedBoardID = boards.first?.id }
-    }
+    func deleteBoard(_ id: UUID) { boards.remove(id: id) }
 
     func requestFocus(_ id: UUID, context: String) {
         focusRequest = FocusRequest(id: id, context: context)
@@ -656,28 +654,34 @@ struct StickyView: View {
     @EnvironmentObject var store: Store
     let boardID: UUID
     @State private var hovering = false
+    @FocusState private var nameFocused: Bool
 
     var body: some View {
         let board = store.binding(boardID)
         let style = board.wrappedValue.style
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Text(board.wrappedValue.name)
+                TextField("Untitled", text: board.name)
+                    .textFieldStyle(.plain)
                     .font(style.font(2, weight: .bold))
                     .foregroundStyle(style.ink.opacity(0.8))
-                    .lineLimit(1)
-                Spacer()
+                    .focused($nameFocused)
                 Group {
-                    Button { AppDelegate.shared?.showMain(select: boardID) } label: {
-                        Image(systemName: "macwindow")
+                    Button { board.wrappedValue.fontSize = max(board.wrappedValue.fontSize - 1, 10) } label: {
+                        Image(systemName: "textformat.size.smaller")
                     }
-                    .help("Open in app")
+                    .help("Smaller text (⌘−)")
+                    Button { board.wrappedValue.fontSize = min(board.wrappedValue.fontSize + 1, 24) } label: {
+                        Image(systemName: "textformat.size.larger")
+                    }
+                    .help("Bigger text (⌘+)")
                     Button { board.wrappedValue.stickyVisible = false } label: {
                         Image(systemName: "xmark")
                     }
-                    .help("Hide sticker")
+                    .help("Hide sticker (⌘W)")
                 }
                 .buttonStyle(.plain)
+                .font(.system(size: 12))
                 .foregroundStyle(style.ink.opacity(0.5))
                 .opacity(hovering ? 1 : 0)
             }
@@ -691,105 +695,118 @@ struct StickyView: View {
         .background(board.wrappedValue.background.opacity(board.wrappedValue.opacity))
         .ignoresSafeArea()
         .onHover { hovering = $0 }
+        .onAppear(perform: claimFocus)
         .environment(\.editContext, "sticky")
         .environment(\.colorScheme, .light)
     }
+
+    private func claimFocus() {
+        guard store.focusRequest?.id == boardID else { return }
+        store.focusRequest = nil
+        DispatchQueue.main.async { nameFocused = true }
+    }
 }
 
-// MARK: - Main window content
+// MARK: - Text export / import
 
-struct MainView: View {
-    @EnvironmentObject var store: Store
+/// Markdown-style checklist text:
+///
+///     # Board name
+///     ## Heading
+///     - [ ] Task — note
+///       - [x] Subtask
+enum TextFormat {
+    static let noteSeparator = " — "
 
-    var body: some View {
-        HStack(spacing: 0) {
-            VStack(spacing: 0) {
-                List(selection: $store.selectedBoardID) {
-                    Section("Boards") {
-                        ForEach(store.boards) { board in
-                            HStack(spacing: 8) {
-                                Circle()
-                                    .fill(board.background)
-                                    .overlay(Circle().stroke(Color.black.opacity(0.2)))
-                                    .frame(width: 11, height: 11)
-                                Text(board.name.isEmpty ? "Untitled" : board.name)
-                                Spacer()
-                                if board.stickyVisible {
-                                    Image(systemName: "pin.fill")
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                        .help("Shown on desktop")
-                                }
-                            }
-                            .tag(board.id)
-                            .contextMenu {
-                                Button(board.stickyVisible ? "Remove from Desktop" : "Show on Desktop") {
-                                    store.binding(board.id).wrappedValue.stickyVisible.toggle()
-                                }
-                                Divider()
-                                Button("Delete Board…", role: .destructive) { deleteBoard(board) }
-                            }
-                        }
-                        .onMove { store.boards.move(fromOffsets: $0, toOffset: $1) }
-                    }
-                }
-                .listStyle(.sidebar)
-                Divider()
-                HStack {
-                    Button { store.addBoard() } label: { Label("New Board", systemImage: "plus") }
-                        .buttonStyle(.borderless)
-                    Spacer()
-                }
-                .padding(10)
+    static func export(_ board: Board) -> String {
+        var lines = ["# \(board.name)"]
+        func add(_ items: [TaskItem], depth: Int) {
+            for item in items {
+                var line = String(repeating: "  ", count: depth) + "- [\(item.done ? "x" : " ")] \(item.title)"
+                if !item.note.isEmpty { line += noteSeparator + item.note }
+                lines.append(line)
+                add(item.children, depth: depth + 1)
             }
-            .frame(width: 220)
+        }
+        for section in board.sections {
+            lines.append("")
+            lines.append("## \(section.title)")
+            add(section.items, depth: 0)
+        }
+        return lines.joined(separator: "\n") + "\n"
+    }
 
-            Divider()
+    /// Reads the export format back, and is lenient with plain lists:
+    /// any bullet or plain line becomes a task, indentation makes subtasks,
+    /// and an unindented plain line ending in ":" becomes a heading.
+    static func parse(_ text: String, fallbackName: String) -> Board {
+        var board = Board()
+        board.name = fallbackName
+        var namedFromText = false
+        var sections: [TaskSection] = []
 
-            if let id = store.selectedBoardID, store.boards.contains(where: { $0.id == id }) {
-                BoardEditor(board: store.binding(id))
+        func append(_ item: TaskItem, depth: Int, to items: inout [TaskItem]) {
+            if depth == 0 || items.isEmpty {
+                items.append(item)
             } else {
-                Text("Select a board on the left or create a new one.")
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                append(item, depth: depth - 1, to: &items[items.count - 1].children)
             }
         }
-    }
 
-    private func deleteBoard(_ board: Board) {
-        if confirm("Delete “\(board.name)”?", "All headings and tasks on this board will be deleted.") {
-            store.deleteBoard(board.id)
-        }
-    }
-}
+        for raw in text.components(separatedBy: .newlines) {
+            let line = raw.replacingOccurrences(of: "\t", with: "  ")
+            let content = line.trimmingCharacters(in: .whitespaces)
+            if content.isEmpty { continue }
+            let indent = line.prefix { $0 == " " }.count
 
-struct BoardEditor: View {
-    @Binding var board: Board
-
-    var body: some View {
-        let style = board.style
-        VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                TextField("Board name", text: $board.name)
-                    .textFieldStyle(.plain)
-                    .font(style.fontStyle.font(size: 22, weight: .bold, italic: style.italic))
-                    .foregroundStyle(style.ink)
-                Toggle("Show on Desktop", isOn: $board.stickyVisible)
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    .foregroundStyle(style.ink)
+            if indent == 0, content.hasPrefix("# ") {
+                if !namedFromText {
+                    board.name = String(content.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+                    namedFromText = true
+                }
+                continue
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 12)
-            .background(board.background)
+            if indent == 0, content.hasPrefix("##") {
+                let title = content.drop { $0 == "#" }.trimmingCharacters(in: .whitespaces)
+                sections.append(TaskSection(title: title))
+                continue
+            }
 
-            Divider()
+            var rest = Substring(content)
+            var bulleted = false
+            for bullet in ["- ", "* ", "+ ", "• "] where rest.hasPrefix(bullet) {
+                rest = rest.dropFirst(bullet.count)
+                bulleted = true
+                break
+            }
+            var done = false
+            for (mark, isDone) in [("[ ] ", false), ("[x] ", true), ("[X] ", true),
+                                   ("☐ ", false), ("☑ ", true), ("✓ ", true), ("✅ ", true)]
+            where rest.hasPrefix(mark) {
+                rest = rest.dropFirst(mark.count)
+                done = isDone
+                bulleted = true
+                break
+            }
 
-            BoardView(board: $board)
-                .background(board.background.opacity(0.5))
+            if !bulleted, indent == 0, rest.hasSuffix(":") {
+                sections.append(TaskSection(title: String(rest.dropLast())))
+                continue
+            }
+
+            var title = String(rest)
+            var note = ""
+            if let range = title.range(of: noteSeparator, options: .backwards) {
+                note = String(title[range.upperBound...])
+                title = String(title[..<range.lowerBound])
+            }
+            if sections.isEmpty { sections.append(TaskSection(title: "Notes")) }
+            append(TaskItem(title: title, note: note, done: done), depth: indent / 2,
+                   to: &sections[sections.count - 1].items)
         }
-        .environment(\.editContext, "main")
-        .environment(\.colorScheme, .light)
+
+        board.sections = sections.isEmpty ? [TaskSection(title: "Heading")] : sections
+        return board
     }
 }
 
@@ -805,57 +822,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     static weak var shared: AppDelegate?
 
     let store = Store.shared
-    var mainWindow: NSWindow?
     var stickies: [UUID: NSWindow] = [:]
     var stickyLevels: [UUID: StickyLevel] = [:]
     var statusItem: NSStatusItem!
+    var windowMenu: NSMenu!
     var cancellable: AnyCancellable?
+    /// A sticker that should take keyboard focus as soon as its window exists.
+    private var pendingKeyBoardID: UUID?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppDelegate.shared = self
         buildMainMenu()
         setupStatusItem()
+        if store.boards.isEmpty {
+            store.addBoard()
+        } else if !store.boards.contains(where: { $0.stickyVisible }) {
+            store.boards[0].stickyVisible = true
+        }
         cancellable = store.$boards
             .receive(on: RunLoop.main)
             .sink { [weak self] boards in self?.syncStickies(boards) }
-        // Opened at login with stickers on screen → stay quiet; otherwise show the app.
-        if !store.boards.contains(where: { $0.stickyVisible }) { showMain(select: nil) }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        showMain(select: nil)
-        return true
+        showAllStickers()
+        return false
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationWillTerminate(_ notification: Notification) { store.saveNow() }
-
-    // MARK: Main window
-
-    @objc func openMain() { showMain(select: nil) }
-
-    func showMain(select id: UUID?) {
-        if let id { store.selectedBoardID = id }
-        if mainWindow == nil {
-            let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 880, height: 640),
-                styleMask: [.titled, .closable, .miniaturizable, .resizable],
-                backing: .buffered, defer: false)
-            window.title = "StickyTasks"
-            window.isReleasedWhenClosed = false
-            let host = NSHostingView(rootView: MainView().environmentObject(store))
-            host.sizingOptions = [.minSize]
-            window.contentView = host
-            window.minSize = NSSize(width: 600, height: 400)
-            window.delegate = self
-            if !window.setFrameUsingName("MainWindow") { window.center() }
-            window.setFrameAutosaveName("MainWindow")
-            mainWindow = window
-        }
-        NSApp.activate(ignoringOtherApps: true)
-        mainWindow?.makeKeyAndOrderFront(nil)
-    }
 
     // MARK: Stickers
 
@@ -868,10 +864,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         for (index, board) in boards.enumerated() where board.stickyVisible {
             let window = stickies[board.id] ?? makeSticky(for: board, index: index)
+            window.title = board.name.isEmpty ? "Untitled" : board.name
             if stickyLevels[board.id] != board.level {
                 apply(board.level, to: window)
                 stickyLevels[board.id] = board.level
                 window.orderFront(nil)
+            }
+            if pendingKeyBoardID == board.id {
+                pendingKeyBoardID = nil
+                NSApp.activate(ignoringOtherApps: true)
+                window.makeKeyAndOrderFront(nil)
             }
         }
     }
@@ -891,6 +893,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         window.hasShadow = true
         window.isMovableByWindowBackground = true
         window.isReleasedWhenClosed = false
+        window.isExcludedFromWindowsMenu = true
         window.minSize = NSSize(width: 220, height: 150)
         window.delegate = self
 
@@ -900,8 +903,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
         let name = "Sticky-\(board.id.uuidString)"
         if !window.setFrameUsingName(name), let screen = NSScreen.main?.visibleFrame {
-            let x = screen.minX + 24 + CGFloat(index) * 380
-            window.setFrameOrigin(NSPoint(x: x, y: screen.maxY - 520 - 24))
+            let column = CGFloat(index % 4), row = CGFloat(index / 4)
+            window.setFrameOrigin(NSPoint(x: screen.minX + 24 + column * 380 + row * 30,
+                                          y: screen.maxY - 520 - 24 - row * 30))
         }
         window.setFrameAutosaveName(name)
         stickies[board.id] = window
@@ -934,32 +938,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 
+    @objc private func showAllStickers() {
+        for i in store.boards.indices where !store.boards[i].stickyVisible {
+            store.boards[i].stickyVisible = true
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        DispatchQueue.main.async {
+            self.stickies.values.forEach { $0.orderFront(nil) }
+        }
+    }
+
     // MARK: Active board
 
-    /// Board the menu bar acts on: the focused sticker, else the board open in the main window.
+    /// Board the menu bar acts on: the focused sticker, else the one focused last.
     private var lastActiveBoardID: UUID?
 
     private var activeBoardID: UUID? {
-        if let key = NSApp.keyWindow {
-            if let id = stickies.first(where: { $0.value === key })?.key { return id }
-            if key === mainWindow { return store.selectedBoardID }
-        }
-        if let id = lastActiveBoardID, store.boards.contains(where: { $0.id == id }) { return id }
-        return store.selectedBoardID
-    }
-
-    private var activeContext: String {
-        if let key = NSApp.keyWindow, stickies.values.contains(where: { $0 === key }) { return "sticky" }
-        return "main"
+        if let key = NSApp.keyWindow, let id = stickies.first(where: { $0.value === key })?.key { return id }
+        if let id = lastActiveBoardID, store.boards.contains(where: { $0.id == id && $0.stickyVisible }) { return id }
+        return store.boards.first { $0.stickyVisible }?.id
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
-        guard let window = notification.object as? NSWindow else { return }
-        if let id = stickies.first(where: { $0.value === window })?.key {
-            lastActiveBoardID = id
-        } else if window === mainWindow {
-            lastActiveBoardID = store.selectedBoardID
-        }
+        guard let window = notification.object as? NSWindow,
+              let id = stickies.first(where: { $0.value === window })?.key else { return }
+        lastActiveBoardID = id
     }
 
     private func updateActiveBoard(_ change: (inout Board) -> Void) {
@@ -972,7 +975,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return store.boards.first { $0.id == id }
     }
 
-    // MARK: Status bar menu
+    // MARK: Dynamic menus (status bar, Window)
 
     private func setupStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -983,11 +986,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
-        guard menu === statusItem.menu else { return }
-        menu.removeAllItems()
-        menu.addItem(item("Open StickyTasks", #selector(openMain)))
-        menu.addItem(.separator())
-        let header = NSMenuItem(title: "Show on Desktop", action: nil, keyEquivalent: "")
+        if menu === statusItem.menu {
+            menu.removeAllItems()
+            menu.addItem(item("New Sticker", #selector(newBoard)))
+            menu.addItem(item("Show All Stickers", #selector(showAllStickers)))
+            menu.addItem(.separator())
+            addStickerList(to: menu)
+            menu.addItem(.separator())
+            menu.addItem(item("Import Text…", #selector(importText)))
+            menu.addItem(item("Launch at Login", #selector(toggleLaunchAtLogin)))
+            menu.addItem(.separator())
+            menu.addItem(withTitle: "Quit StickyTasks", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        } else if menu === windowMenu {
+            fillWindowMenu(menu)
+        }
+    }
+
+    private func addStickerList(to menu: NSMenu) {
+        let header = NSMenuItem(title: "Stickers", action: nil, keyEquivalent: "")
         header.isEnabled = false
         menu.addItem(header)
         for board in store.boards {
@@ -997,16 +1013,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             entry.image = swatch(board.background)
             menu.addItem(entry)
         }
+    }
+
+    private func fillWindowMenu(_ menu: NSMenu) {
+        menu.removeAllItems()
+        menu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        menu.addItem(item("Show All Stickers", #selector(showAllStickers), "0"))
         menu.addItem(.separator())
-        menu.addItem(item("Launch at Login", #selector(toggleLaunchAtLogin)))
+        for level in StickyLevel.allCases {
+            let entry = item(level.label, #selector(setLevel(_:)))
+            entry.representedObject = level.rawValue
+            menu.addItem(entry)
+        }
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Quit StickyTasks", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        addStickerList(to: menu)
     }
 
     @objc private func toggleSticky(_ sender: NSMenuItem) {
         guard let id = sender.representedObject as? UUID,
               let i = store.boards.firstIndex(where: { $0.id == id }) else { return }
         store.boards[i].stickyVisible.toggle()
+        if store.boards[i].stickyVisible { pendingKeyBoardID = id }
     }
 
     @objc private func toggleLaunchAtLogin() {
@@ -1096,14 +1123,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
         // File
         let fileMenu = NSMenu(title: "File")
-        fileMenu.addItem(item("New Board", #selector(newBoard), "n"))
+        fileMenu.addItem(item("New Sticker", #selector(newBoard), "n"))
         fileMenu.addItem(item("New Heading", #selector(newHeading), "n", [.command, .shift]))
         fileMenu.addItem(.separator())
-        fileMenu.addItem(item("Show on Desktop", #selector(toggleActiveSticky), "d"))
+        fileMenu.addItem(item("Import Text…", #selector(importText), "o"))
+        fileMenu.addItem(item("Export Text…", #selector(exportText), "e"))
         fileMenu.addItem(.separator())
-        let close = NSMenuItem(title: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-        fileMenu.addItem(close)
-        fileMenu.addItem(item("Delete Board…", #selector(deleteActiveBoard)))
+        fileMenu.addItem(item("Copy as Text", #selector(copyAsText), "c", [.command, .option]))
+        fileMenu.addItem(item("New Sticker from Clipboard", #selector(pasteAsSticker), "v", [.command, .option]))
+        fileMenu.addItem(.separator())
+        fileMenu.addItem(NSMenuItem(title: "Hide Sticker", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
+        fileMenu.addItem(item("Delete Sticker…", #selector(deleteActiveBoard), "\u{8}"))
 
         // Edit
         let editMenu = NSMenu(title: "Edit")
@@ -1159,52 +1189,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return entry
         }))
 
-        // Window
-        let windowMenu = NSMenu(title: "Window")
-        windowMenu.addItem(item("Main Window", #selector(openMain), "0"))
-        windowMenu.addItem(.separator())
-        for level in StickyLevel.allCases {
-            let entry = item(level.label, #selector(setLevel(_:)))
-            entry.representedObject = level.rawValue
-            windowMenu.addItem(entry)
-        }
-        windowMenu.addItem(.separator())
-        windowMenu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
-        windowMenu.addItem(withTitle: "Bring All to Front", action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
+        // Window (rebuilt on open so the sticker list stays current)
+        windowMenu = NSMenu(title: "Window")
+        windowMenu.delegate = self
+        fillWindowMenu(windowMenu)
 
         // Help
         let helpMenu = NSMenu(title: "Help")
         helpMenu.addItem(item("StickyTasks Help", #selector(showHelp), "?"))
 
-        for menu in [appMenu, fileMenu, editMenu, fontMenu, colorMenu, windowMenu, helpMenu] {
+        for menu in [appMenu, fileMenu, editMenu, fontMenu, colorMenu, windowMenu!, helpMenu] {
             let top = NSMenuItem(title: menu.title, action: nil, keyEquivalent: "")
             top.submenu = menu
             mainMenu.addItem(top)
         }
         NSApp.mainMenu = mainMenu
-        NSApp.windowsMenu = windowMenu
         NSApp.helpMenu = helpMenu
     }
 
     // MARK: Menu actions
 
     @objc private func newBoard() {
-        store.addBoard()
-        showMain(select: nil)
+        let id = store.addBoard()
+        pendingKeyBoardID = id
+        store.requestFocus(id, context: "sticky")
     }
 
     @objc private func newHeading() {
-        let context = activeContext
         let heading = TaskSection()
         updateActiveBoard { $0.sections.append(heading) }
-        store.requestFocus(heading.id, context: context)
+        store.requestFocus(heading.id, context: "sticky")
     }
 
-    @objc private func toggleActiveSticky() { updateActiveBoard { $0.stickyVisible.toggle() } }
-
     @objc private func deleteActiveBoard() {
-        guard let board = activeBoard,
-              confirm("Delete “\(board.name)”?", "All headings and tasks on this board will be deleted.") else { return }
+        guard let board = activeBoard else { return }
+        let name = board.name.isEmpty ? "this sticker" : "“\(board.name)”"
+        guard confirm("Delete \(name)?", "All headings and tasks on it will be deleted. Export it first if you want a copy.")
+        else { return }
         store.deleteBoard(board.id)
     }
 
@@ -1248,10 +1269,60 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     @objc private func setLevel(_ sender: NSMenuItem) {
         guard let level = (sender.representedObject as? String).flatMap(StickyLevel.init(rawValue:)) else { return }
-        updateActiveBoard {
-            $0.level = level
-            $0.stickyVisible = true
+        updateActiveBoard { $0.level = level }
+    }
+
+    // MARK: Text export / import
+
+    private var markdownType: UTType { UTType(filenameExtension: "md") ?? .plainText }
+
+    @objc private func exportText() {
+        guard let board = activeBoard else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [markdownType, .plainText]
+        panel.nameFieldStringValue = (board.name.isEmpty ? "Sticker" : board.name) + ".md"
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try TextFormat.export(board).write(to: url, atomically: true, encoding: .utf8)
+        } catch {
+            NSAlert(error: error).runModal()
         }
+    }
+
+    @objc private func importText() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.plainText, markdownType]
+        panel.allowsMultipleSelection = true
+        panel.message = "Each file becomes a new sticker."
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK else { return }
+        for url in panel.urls {
+            do {
+                let text = try String(contentsOf: url, encoding: .utf8)
+                importSticker(text, name: url.deletingPathExtension().lastPathComponent)
+            } catch {
+                NSAlert(error: error).runModal()
+            }
+        }
+    }
+
+    @objc private func copyAsText() {
+        guard let board = activeBoard else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(TextFormat.export(board), forType: .string)
+    }
+
+    @objc private func pasteAsSticker() {
+        guard let text = NSPasteboard.general.string(forType: .string),
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { NSSound.beep(); return }
+        importSticker(text, name: "Pasted")
+    }
+
+    private func importSticker(_ text: String, name: String) {
+        var board = TextFormat.parse(text, fallbackName: name)
+        board.color = NoteColor.allCases[store.boards.count % NoteColor.allCases.count]
+        pendingKeyBoardID = store.addBoard(board)
     }
 
     // MARK: Custom colors
@@ -1288,11 +1359,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let alert = NSAlert()
         alert.messageText = "StickyTasks Help"
         alert.informativeText = """
+        • File ▸ New Sticker (⌘N) puts a new sticker on the desktop.
         • Return in a task adds a new task below it.
         • Hover a row for + (subtask) and trash (delete); right-click to move it.
-        • Font and Color menus change the sticker or board you last clicked.
-        • Window menu sets where a sticker sits: on the desktop, as a normal window, or floating on top.
-        • The ✓ icon in the menu bar shows or hides stickers.
+        • Hover a sticker's top edge for smaller/bigger text and hide.
+        • Font and Color menus change the sticker you clicked last.
+        • File ▸ Export Text… saves a sticker as a Markdown checklist; Import Text… turns a text file into a sticker.
+        • Hidden stickers come back from the Window menu or the ✓ icon in the menu bar.
         """
         alert.runModal()
     }
@@ -1301,18 +1374,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 extension AppDelegate: NSMenuItemValidation {
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         guard let action = menuItem.action else { return true }
-        if action == #selector(toggleLaunchAtLogin) {
+        switch action {
+        case #selector(toggleLaunchAtLogin):
             menuItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
             return true
-        }
-        if action == #selector(openMain) || action == #selector(newBoard) || action == #selector(showHelp)
-            || action == #selector(toggleSticky(_:)) {
+        case #selector(newBoard), #selector(showHelp), #selector(toggleSticky(_:)), #selector(showAllStickers),
+             #selector(importText), #selector(pasteAsSticker):
             return true
+        default: break
         }
         guard let board = activeBoard else { return false }
         let value = menuItem.representedObject
         switch action {
-        case #selector(toggleActiveSticky): menuItem.state = board.stickyVisible ? .on : .off
         case #selector(toggleHideDone): menuItem.state = board.hideDone ? .on : .off
         case #selector(toggleItalic): menuItem.state = board.italic ? .on : .off
         case #selector(setFontStyle(_:)): menuItem.state = board.fontStyle.rawValue == value as? String ? .on : .off
@@ -1324,8 +1397,7 @@ extension AppDelegate: NSMenuItemValidation {
             let isPreset = Self.inkPresets.contains { ($0.1 ?? "") == (board.textColor ?? "") }
             menuItem.state = isPreset ? .off : .on
         case #selector(setOpacity(_:)): menuItem.state = board.opacity == value as? Double ? .on : .off
-        case #selector(setLevel(_:)):
-            menuItem.state = board.stickyVisible && board.level.rawValue == value as? String ? .on : .off
+        case #selector(setLevel(_:)): menuItem.state = board.level.rawValue == value as? String ? .on : .off
         default: break
         }
         return true

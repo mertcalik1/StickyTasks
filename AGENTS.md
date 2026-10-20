@@ -34,7 +34,7 @@
 
 - Code validation:
   - `./build.sh` must compile with no errors.
-  - `./build.sh --install` then open `~/Applications/StickyTasks.app` and check stickers and the main window.
+  - `./build.sh --install` then open `~/Applications/StickyTasks.app` and check the stickers and menus.
 - Docs-only validation:
   - Review Markdown files.
   - Check links and wikilinks.

@@ -3,10 +3,10 @@
 ## Current Truth
 
 - Project: `StickyTasks`
-- Purpose: macOS sticky-note checklist app for course and project tasks, usable in an app window or as desktop stickers.
+- Purpose: macOS sticky-note checklist app for course and project tasks. Stickers only — no main window.
 - Branch: `main`
 - Runtime/stack: Swift (AppKit + SwiftUI), macOS 14+, built with `swiftc` via `build.sh`.
-- Current architecture summary: single-file app (`Sources/main.swift`). A `Store` holds boards and saves them to JSON; an `AppDelegate` owns the main window, one borderless sticker window per visible board, and a menu bar item. See [[architecture/overview]].
+- Current architecture summary: single-file app (`Sources/main.swift`). A `Store` holds boards and saves them to JSON; an `AppDelegate` owns one sticker window per visible board, the Stickies-style menu bar, and a menu bar (status) item. See [[architecture/overview]].
 - Code validation: `./build.sh` compiles cleanly; manual check via `./build.sh --install`.
 - Docs-only validation: Review Markdown files, links, and wikilinks.
 - Secret/link checks: Check that no real tokens, passwords, private keys, production hostnames, or private config values are present.
@@ -19,6 +19,7 @@
 
 ## Recent Changelog
 
+- 2026-10-21: **Sticker-only app, text export/import.** Removed the main window: File ▸ New Sticker (⌘N) puts a new sticker straight on the desktop, sticker names are edited in place, and hidden stickers come back from the Window menu, the status item, or a Dock click. Sticker header has smaller/bigger text buttons. File menu gained Import Text… (⌘O), Export Text… (⌘E), Copy as Text (⌥⌘C) and New Sticker from Clipboard (⌥⌘V) using a Markdown checklist format ([[contracts/text-format]]).
 - 2026-10-21: **Stickies-style menu bar, English UI.** Appearance settings moved from the sticker popover to the menu bar: File, Edit, Font (font styles, Italic, Bigger/Smaller, Text Color), Color (note colors, Custom Color…, Opacity), Window (sticker position), Help. Menus act on the focused sticker or the board open in the main window. All UI text is now English.
 - 2026-10-21: **Appearance panel.** (Replaced by the menu bar the same day.) Palette button in the top-left corner of each sticker and board opened a popover for background color (presets + custom picker), text color, font style (7 styles + italic), size, opacity, sticker position, and hiding done tasks. New optional `boards.json` fields: `customColor`, `textColor`, `fontStyle`, `italic`.
 - 2026-10-21: **First version.** Boards → sections → tasks → subtasks with checkboxes and side notes; desktop/normal/always-on-top stickers; menu bar item; launch at login; JSON persistence.
