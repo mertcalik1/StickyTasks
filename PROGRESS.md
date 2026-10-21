@@ -15,11 +15,11 @@
 
 - Windows version (Electron, `windows/`) is paused at Mert's request, half-built and not committed: model, main process, sticker window and tests are written but untested; still to do: run `npm test` / `npm run smoke`, GitHub Actions build of the installer, version tag `v1.0.0`.
 - UI-only behavior (focus, scrolling, window levels) is not covered by `./test.sh`; Mert checks it by hand.
-- No app icon yet (`build.sh` copies `AppIcon.icns` if one is added).
 - Optional: a read-only WidgetKit widget would need an Xcode project and signing (see [[decisions/0002-native-sticker-windows]]).
 
 ## Recent Changelog
 
+- 2026-10-22: **App icon.** A diagonal quill pen over a square yellow checklist sticker, drawn in code by `Icon/make_icon.swift` (renders `Icon/icon_1024.png` + an iconset; `iconutil` makes `AppIcon.icns`, which `build.sh` bundles).
 - 2026-10-22: **Shrinking ends at the collapsed bar.** Open stickers can be dragged down to exactly the bar size (220 × 40 pt) and no smaller; letting go at bar height (≤ 60 pt) turns the sticker into the collapsed bar, and ⌄ reopens it to its pre-drag height. Short open stickers (e.g. 100 pt) keep their size across launches.
 - 2026-10-22: **Stickers can't be dragged smaller than the collapsed bar.** Mouse resizes are clamped in `windowWillResize` (`StickerLayout.clampedSize`): never below 220 × 40 pt (the bar), or 150 pt tall when open, even if the window's own minimum size was reset.
 - 2026-10-21: **Collapse fixes and look.** Expanding a collapsed sticker that had been dragged a little taller left it tiny, hiding its tasks; expand now always restores the remembered height (min 150 pt), and collapse only remembers open-sized heights (`StickerLayout.expandedHeight` / `heightToRemember`). A collapsed sticker is a fully rounded bar with the title and buttons centered vertically.
