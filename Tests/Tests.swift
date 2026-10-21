@@ -123,6 +123,14 @@ check("wide sticker: note keeps its usual column and room to grow", wide.min == 
 check("dragging a collapsed sticker taller opens it", StickerLayout.expandsOnResize(height: 300, collapsedHeight: 40))
 check("a tiny drag keeps it collapsed", !StickerLayout.expandsOnResize(height: 50, collapsedHeight: 40))
 
+check("expand after a collapsed sticker was dragged a bit taller gives full height",
+      StickerLayout.expandedHeight(current: 60, remembered: 475) == 475)
+check("expand from the title bar uses the remembered height", StickerLayout.expandedHeight(current: 40, remembered: 520) == 520)
+check("expand never opens smaller than the open minimum", StickerLayout.expandedHeight(current: 40, remembered: 90) == 150)
+check("expand keeps an already open-sized window", StickerLayout.expandedHeight(current: 300, remembered: 475) == nil)
+check("collapse doesn't remember a tiny height", StickerLayout.heightToRemember(current: 60) == nil)
+check("collapse remembers a normal height", StickerLayout.heightToRemember(current: 475) == 475)
+
 print("Saved data compatibility")
 let old = #"[{"id":"11111111-1111-1111-1111-111111111111","name":"Old","color":"blue","wide":true,"fontSize":13,"sections":[]}]"#
 let decoded = try? JSONDecoder().decode([Board].self, from: Data(old.utf8))

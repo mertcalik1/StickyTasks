@@ -464,6 +464,22 @@ enum StickerLayout {
         return (min(fontSize * 6.5, room), min(fontSize * 20, room))
     }
 
+    /// Smallest height of an open (not collapsed) sticker.
+    static let minimumOpenHeight = 150.0
+
+    /// Height to remember when collapsing; nil keeps the earlier one (a window that was
+    /// already tiny would otherwise "remember" a height with no room for tasks).
+    static func heightToRemember(current: Double) -> Double? {
+        current >= minimumOpenHeight ? current : nil
+    }
+
+    /// Height to open a collapsed sticker to: the remembered height, never less than the
+    /// open minimum — even if the collapsed sticker was dragged a little taller first.
+    static func expandedHeight(current: Double, remembered: Double?) -> Double? {
+        guard current < minimumOpenHeight else { return nil } // already open-sized: keep it
+        return max(remembered ?? 400, minimumOpenHeight)
+    }
+
     /// Dragging a collapsed sticker taller than its title bar opens it again.
     static func expandsOnResize(height: Double, collapsedHeight: Double) -> Bool {
         height > collapsedHeight + 20
@@ -1096,16 +1112,18 @@ struct StickyView: View {
             }
             .padding(.leading, 14)
             .padding(.trailing, 12)
-            .padding(.top, 10)
-            .padding(.bottom, 2)
+            // Collapsed: the title and buttons sit in the middle of the bar.
+            .padding(.top, board.wrappedValue.collapsedSticker ? 0 : 10)
+            .padding(.bottom, board.wrappedValue.collapsedSticker ? 0 : 2)
+            .frame(maxHeight: board.wrappedValue.collapsedSticker ? .infinity : nil)
 
-            if board.wrappedValue.collapsedSticker {
-                Spacer(minLength: 0)
-            } else {
+            if !board.wrappedValue.collapsedSticker {
                 BoardHost(board: board.wrappedValue, binding: board).equatable()
             }
         }
         .background(board.wrappedValue.background.opacity(board.wrappedValue.opacity))
+        // Round every corner, so a collapsed sticker is a rounded bar, not flat at the bottom.
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .ignoresSafeArea()
         .onHover { hovering = $0 }
         .onAppear(perform: claimFocus)
@@ -1347,18 +1365,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         var frame = window.frame
         let top = frame.maxY
         if board.collapsedSticker {
-            if frame.height > collapsedHeight + 1, let i = store.boards.firstIndex(where: { $0.id == board.id }) {
-                store.boards[i].expandedHeight = Double(frame.height)
+            if let height = StickerLayout.heightToRemember(current: Double(frame.height)),
+               let i = store.boards.firstIndex(where: { $0.id == board.id }) {
+                store.boards[i].expandedHeight = height
             }
             window.minSize = NSSize(width: 220, height: collapsedHeight)
             frame.size.height = collapsedHeight
         } else {
-            window.minSize = NSSize(width: 220, height: 150)
-            guard frame.height <= collapsedHeight + 1 else { return }
-            frame.size.height = CGFloat(board.expandedHeight ?? 400)
+            window.minSize = NSSize(width: 220, height: StickerLayout.minimumOpenHeight)
+            guard let height = StickerLayout.expandedHeight(current: Double(frame.height),
+                                                            remembered: board.expandedHeight)
+            else { return }
+            frame.size.height = CGFloat(height)
         }
         frame.origin.y = top - frame.height
         window.setFrame(frame, display: true, animate: animate)
+        window.invalidateShadow()
     }
 
     private func makeSticky(for board: Board, index: Int) -> NSWindow {
@@ -1597,7 +1619,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         else { return }
         // The window already has the size the user dragged it to; just show the contents again.
         stickyCollapsed[id] = false
-        window.minSize = NSSize(width: 220, height: 150)
+        window.minSize = NSSize(width: 220, height: StickerLayout.minimumOpenHeight)
+        if window.frame.height < StickerLayout.minimumOpenHeight {
+            var frame = window.frame
+            frame.origin.y = frame.maxY - StickerLayout.minimumOpenHeight
+            frame.size.height = StickerLayout.minimumOpenHeight
+            window.setFrame(frame, display: true)
+        }
         store.boards[i].collapsedSticker = false
     }
 
