@@ -14,93 +14,80 @@ func drawIcon(in ctx: CGContext) {
     ctx.setAllowsAntialiasing(true)
     ctx.setShouldAntialias(true)
 
-    // ---- The sticker: a slightly tilted yellow square with a folded corner -------------
-    ctx.saveGState()
-    ctx.translateBy(x: 512, y: 470)
-    ctx.rotate(by: -0.06)
-    let s: CGFloat = 640
-    let fold: CGFloat = 120
-    let rect = CGRect(x: -s / 2, y: -s / 2, width: s, height: s)
-    let r: CGFloat = 46
-
-    // Outline with the bottom-right corner cut off for the fold.
-    let paper = CGMutablePath()
-    paper.move(to: CGPoint(x: rect.minX + r, y: rect.maxY))
-    paper.addLine(to: CGPoint(x: rect.maxX - r, y: rect.maxY))
-    paper.addArc(tangent1End: CGPoint(x: rect.maxX, y: rect.maxY), tangent2End: CGPoint(x: rect.maxX, y: rect.maxY - r), radius: r)
-    paper.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + fold))
-    paper.addLine(to: CGPoint(x: rect.maxX - fold, y: rect.minY))
-    paper.addLine(to: CGPoint(x: rect.minX + r, y: rect.minY))
-    paper.addArc(tangent1End: CGPoint(x: rect.minX, y: rect.minY), tangent2End: CGPoint(x: rect.minX, y: rect.minY + r), radius: r)
-    paper.addLine(to: CGPoint(x: rect.minX, y: rect.maxY - r))
-    paper.addArc(tangent1End: CGPoint(x: rect.minX, y: rect.maxY), tangent2End: CGPoint(x: rect.minX + r, y: rect.maxY), radius: r)
-    paper.closeSubpath()
-
-    // Soft shadow under the sticker.
-    ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: -26), blur: 48, color: color(0x000000, 0.35).cgColor)
-    ctx.addPath(paper)
-    ctx.setFillColor(color(0xFFD84D).cgColor)
-    ctx.fillPath()
-    ctx.restoreGState()
-
-    // Paper gradient: lighter at the top.
-    ctx.saveGState()
-    ctx.addPath(paper)
-    ctx.clip()
+    // ---- The sticker fills the whole square ----------------------------------------------
+    // macOS (26 and later) rounds a full square icon itself; anything with transparent space
+    // around it gets shrunk onto a white plate instead. So the paper covers every pixel.
+    let rect = CGRect(x: 0, y: 0, width: size, height: size)
     let paperGradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
                                    colors: [color(0xFFF1A1).cgColor, color(0xFFD94F).cgColor] as CFArray,
                                    locations: [0, 1])!
-    ctx.drawLinearGradient(paperGradient, start: CGPoint(x: 0, y: rect.maxY), end: CGPoint(x: 0, y: rect.minY), options: [])
-    ctx.restoreGState()
+    ctx.drawLinearGradient(paperGradient, start: CGPoint(x: 0, y: size), end: CGPoint(x: 0, y: 0), options: [])
 
-    // The folded-over corner.
+    // Folded-over bottom-right corner: the corner flips up onto the page along a diagonal.
+    let fold: CGFloat = 330
+    let edgeA = CGPoint(x: size - fold, y: 0)     // fold line, bottom edge
+    let edgeB = CGPoint(x: size, y: fold)         // fold line, right edge
+    let tip = CGPoint(x: size - fold, y: fold)    // where the corner lands on the page
+    // What shows where the corner used to be.
+    let gap = CGMutablePath()
+    gap.move(to: edgeA); gap.addLine(to: CGPoint(x: size, y: 0)); gap.addLine(to: edgeB); gap.closeSubpath()
+    ctx.addPath(gap)
+    ctx.setFillColor(color(0xC9961A).cgColor)
+    ctx.fillPath()
+    // The flap, with a soft shadow on the paper and a light-to-dark curl.
     let flap = CGMutablePath()
-    flap.move(to: CGPoint(x: rect.maxX, y: rect.minY + fold))
-    flap.addLine(to: CGPoint(x: rect.maxX - fold, y: rect.minY))
-    flap.addQuadCurve(to: CGPoint(x: rect.maxX, y: rect.minY + fold), control: CGPoint(x: rect.maxX - fold * 0.82, y: rect.minY + fold * 0.82))
+    flap.move(to: edgeA)
+    flap.addQuadCurve(to: tip, control: CGPoint(x: size - fold + 18, y: fold * 0.55))
+    flap.addQuadCurve(to: edgeB, control: CGPoint(x: size - fold * 0.55, y: fold - 18))
     flap.closeSubpath()
     ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: -6, height: 8), blur: 14, color: color(0x8A6A00, 0.35).cgColor)
+    ctx.setShadow(offset: CGSize(width: -14, height: 16), blur: 30, color: color(0x6B5000, 0.45).cgColor)
     ctx.addPath(flap)
-    ctx.setFillColor(color(0xF2C230).cgColor)
+    ctx.setFillColor(color(0xFFE88F).cgColor)
     ctx.fillPath()
     ctx.restoreGState()
+    ctx.saveGState()
+    ctx.addPath(flap)
+    ctx.clip()
+    let curl = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
+                          colors: [color(0xFFF6C8).cgColor, color(0xF3C83A).cgColor] as CFArray, locations: [0, 1])!
+    ctx.drawLinearGradient(curl, start: tip, end: CGPoint(x: size - fold / 2, y: fold / 2), options: [])
+    ctx.restoreGState()
 
-    // Checklist: three rows, the first two ticked.
+    // Checklist: three big rows, the first two ticked.
     let ink = color(0x5B4A12, 0.75)
     for row in 0..<3 {
-        let y = rect.maxY - 150 - CGFloat(row) * 125
-        let box = CGRect(x: rect.minX + 80, y: y - 34, width: 68, height: 68)
+        let y = size - 280 - CGFloat(row) * 175
+        let box = CGRect(x: 170, y: y - 50, width: 100, height: 100)
         ctx.setStrokeColor(ink.cgColor)
-        ctx.setLineWidth(12)
-        ctx.addPath(CGPath(roundedRect: box, cornerWidth: 14, cornerHeight: 14, transform: nil))
+        ctx.setLineWidth(16)
+        ctx.addPath(CGPath(roundedRect: box, cornerWidth: 20, cornerHeight: 20, transform: nil))
         ctx.strokePath()
         if row < 2 {
             ctx.setStrokeColor(color(0x2E9E4F).cgColor)
-            ctx.setLineWidth(16)
+            ctx.setLineWidth(22)
             ctx.setLineCap(.round)
             ctx.setLineJoin(.round)
-            ctx.move(to: CGPoint(x: box.minX + 14, y: box.midY + 2))
-            ctx.addLine(to: CGPoint(x: box.minX + 30, y: box.minY + 16))
-            ctx.addLine(to: CGPoint(x: box.maxX + 4, y: box.maxY + 8))
+            ctx.move(to: CGPoint(x: box.minX + 20, y: box.midY + 4))
+            ctx.addLine(to: CGPoint(x: box.minX + 44, y: box.minY + 22))
+            ctx.addLine(to: CGPoint(x: box.maxX + 6, y: box.maxY + 12))
             ctx.strokePath()
         }
-        let lineLength: CGFloat = row == 2 ? 200 : (row == 0 ? 300 : 250)
+        let lineLength: CGFloat = row == 2 ? 280 : (row == 0 ? 470 : 390)
         ctx.setStrokeColor(color(0x5B4A12, row < 2 ? 0.35 : 0.6).cgColor)
-        ctx.setLineWidth(18)
+        ctx.setLineWidth(26)
         ctx.setLineCap(.round)
-        ctx.move(to: CGPoint(x: box.maxX + 44, y: box.midY))
-        ctx.addLine(to: CGPoint(x: box.maxX + 44 + lineLength, y: box.midY))
+        ctx.move(to: CGPoint(x: box.maxX + 60, y: box.midY))
+        ctx.addLine(to: CGPoint(x: box.maxX + 60 + lineLength, y: box.midY))
         ctx.strokePath()
     }
-    ctx.restoreGState()
+    _ = rect
 
     // ---- The quill: lying diagonally across, nib touching the sticker ------------------------
     ctx.saveGState()
     // Axis from the nib (lower left, on the sticker) to the feather's top (upper right).
-    let nib = CGPoint(x: 360, y: 300)
-    let top = CGPoint(x: 900, y: 930)
+    let nib = CGPoint(x: 300, y: 200)
+    let top = CGPoint(x: 1010, y: 1010)
     let angle = atan2(top.y - nib.y, top.x - nib.x)
     let length = hypot(top.x - nib.x, top.y - nib.y)
     ctx.translateBy(x: nib.x, y: nib.y)
@@ -112,13 +99,13 @@ func drawIcon(in ctx: CGContext) {
     ctx.beginTransparencyLayer(auxiliaryInfo: nil)
 
     // Feather vane: an asymmetric leaf shape, wider on one side.
-    let vaneStart: CGFloat = 230
+    let vaneStart: CGFloat = 270
     let vane = CGMutablePath()
     vane.move(to: CGPoint(x: vaneStart, y: 0))
     vane.addCurve(to: CGPoint(x: length, y: 4),
-                  control1: CGPoint(x: vaneStart + 120, y: 130), control2: CGPoint(x: length - 170, y: 150))
+                  control1: CGPoint(x: vaneStart + 140, y: 170), control2: CGPoint(x: length - 200, y: 195))
     vane.addCurve(to: CGPoint(x: vaneStart, y: 0),
-                  control1: CGPoint(x: length - 150, y: -96), control2: CGPoint(x: vaneStart + 140, y: -78))
+                  control1: CGPoint(x: length - 170, y: -125), control2: CGPoint(x: vaneStart + 160, y: -100))
     vane.closeSubpath()
     ctx.saveGState()
     ctx.addPath(vane)
@@ -133,9 +120,9 @@ func drawIcon(in ctx: CGContext) {
     var x = vaneStart + 30
     while x < length - 20 {
         ctx.move(to: CGPoint(x: x, y: 0))
-        ctx.addLine(to: CGPoint(x: x + 70, y: 160))
+        ctx.addLine(to: CGPoint(x: x + 90, y: 210))
         ctx.move(to: CGPoint(x: x, y: 0))
-        ctx.addLine(to: CGPoint(x: x + 60, y: -120))
+        ctx.addLine(to: CGPoint(x: x + 75, y: -150))
         x += 34
     }
     ctx.strokePath()
@@ -156,24 +143,24 @@ func drawIcon(in ctx: CGContext) {
     // Shaft (rachis): from the nib through the whole feather.
     ctx.setStrokeColor(color(0xF4F1E8).cgColor)
     ctx.setLineCap(.round)
-    ctx.setLineWidth(16)
-    ctx.move(to: CGPoint(x: 120, y: 0))
+    ctx.setLineWidth(20)
+    ctx.move(to: CGPoint(x: 130, y: 0))
     ctx.addLine(to: CGPoint(x: length - 10, y: 2))
     ctx.strokePath()
 
     // Nib: a dark metal point at the writing end.
     let nibPath = CGMutablePath()
     nibPath.move(to: CGPoint(x: 0, y: 0))
-    nibPath.addQuadCurve(to: CGPoint(x: 140, y: 26), control: CGPoint(x: 70, y: 30))
-    nibPath.addLine(to: CGPoint(x: 140, y: -26))
-    nibPath.addQuadCurve(to: CGPoint(x: 0, y: 0), control: CGPoint(x: 70, y: -30))
+    nibPath.addQuadCurve(to: CGPoint(x: 160, y: 32), control: CGPoint(x: 80, y: 36))
+    nibPath.addLine(to: CGPoint(x: 160, y: -32))
+    nibPath.addQuadCurve(to: CGPoint(x: 0, y: 0), control: CGPoint(x: 80, y: -36))
     nibPath.closeSubpath()
     ctx.addPath(nibPath)
     let nibGradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
                                  colors: [color(0x2B2B2E).cgColor, color(0x6E6E75).cgColor] as CFArray, locations: [0, 1])!
     ctx.saveGState()
     ctx.clip()
-    ctx.drawLinearGradient(nibGradient, start: CGPoint(x: 0, y: 0), end: CGPoint(x: 140, y: 0), options: [])
+    ctx.drawLinearGradient(nibGradient, start: CGPoint(x: 0, y: 0), end: CGPoint(x: 160, y: 0), options: [])
     ctx.restoreGState()
     // Slit in the nib.
     ctx.setStrokeColor(color(0xD9D9DE, 0.8).cgColor)
@@ -187,11 +174,11 @@ func drawIcon(in ctx: CGContext) {
 
     // A short ink stroke where the nib meets the sticker.
     ctx.setStrokeColor(color(0x1F4E8C, 0.85).cgColor)
-    ctx.setLineWidth(12)
+    ctx.setLineWidth(16)
     ctx.setLineCap(.round)
     ctx.move(to: CGPoint(x: nib.x - 4, y: nib.y - 2))
-    ctx.addCurve(to: CGPoint(x: nib.x - 150, y: nib.y - 40),
-                 control1: CGPoint(x: nib.x - 40, y: nib.y - 40), control2: CGPoint(x: nib.x - 100, y: nib.y + 10))
+    ctx.addCurve(to: CGPoint(x: nib.x - 120, y: nib.y - 30),
+                 control1: CGPoint(x: nib.x - 40, y: nib.y - 40), control2: CGPoint(x: nib.x - 85, y: nib.y + 10))
     ctx.strokePath()
 }
 
