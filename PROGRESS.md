@@ -20,6 +20,7 @@
 
 ## Recent Changelog
 
+- 2026-10-22: **Stickers can't be dragged smaller than the collapsed bar.** Mouse resizes are clamped in `windowWillResize` (`StickerLayout.clampedSize`): never below 220 × 40 pt (the bar), or 150 pt tall when open, even if the window's own minimum size was reset.
 - 2026-10-21: **Collapse fixes and look.** Expanding a collapsed sticker that had been dragged a little taller left it tiny, hiding its tasks; expand now always restores the remembered height (min 150 pt), and collapse only remembers open-sized heights (`StickerLayout.expandedHeight` / `heightToRemember`). A collapsed sticker is a fully rounded bar with the title and buttons centered vertically.
 - 2026-10-21: **Small stickers keep their text visible.** In a narrow sticker the side note now gives up space first (`StickerLayout.noteWidth`), so task text always keeps room for about five characters instead of being squeezed to nothing. Dragging a collapsed sticker taller re-opens it (`windowDidEndLiveResize`) instead of showing an empty sticker.
 - 2026-10-21: **Held ↑/↓ still ran on after release.** Repeats were also piling up in the system event queue (each move redraws the sticker and can take longer than the ~33 ms repeat interval). Repeat events of the line keys that waited longer than 40 ms (`KeyRepeat.isStale`) are now dropped. Simulated in `./test.sh`; 38 checks.

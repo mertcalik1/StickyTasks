@@ -466,6 +466,16 @@ enum StickerLayout {
 
     /// Smallest height of an open (not collapsed) sticker.
     static let minimumOpenHeight = 150.0
+    /// Height of the collapsed title bar, the smallest a sticker ever gets.
+    static let collapsedHeight = 40.0
+    /// Narrowest a sticker gets: room for the title and its buttons.
+    static let minimumWidth = 220.0
+
+    /// Size a mouse resize may end at: never smaller than the collapsed bar (or, when open,
+    /// than the open minimum).
+    static func clampedSize(width: Double, height: Double, collapsed: Bool) -> (width: Double, height: Double) {
+        (max(width, minimumWidth), max(height, collapsed ? collapsedHeight : minimumOpenHeight))
+    }
 
     /// Height to remember when collapsing; nil keeps the earlier one (a window that was
     /// already tiny would otherwise "remember" a height with no room for tasks).
@@ -1358,7 +1368,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private var stickyCollapsed: [UUID: Bool] = [:]
-    private let collapsedHeight: CGFloat = 40
+    private let collapsedHeight = CGFloat(StickerLayout.collapsedHeight)
 
     /// Window ▸ Collapse shrinks a sticker to its title, keeping its top edge in place.
     private func setCollapsed(_ board: Board, window: NSWindow, animate: Bool) {
@@ -1608,6 +1618,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if let key = NSApp.keyWindow, let id = stickies.first(where: { $0.value === key })?.key { return id }
         if let id = lastActiveBoardID, store.boards.contains(where: { $0.id == id && $0.stickyVisible }) { return id }
         return store.boards.first { $0.stickyVisible }?.id
+    }
+
+    /// Every mouse resize is clamped here too, so a sticker can't be dragged smaller than
+    /// its collapsed bar even if the window's own minimum size was reset.
+    func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
+        guard let id = stickies.first(where: { $0.value === sender })?.key,
+              let board = store.boards.first(where: { $0.id == id }) else { return frameSize }
+        let size = StickerLayout.clampedSize(width: Double(frameSize.width), height: Double(frameSize.height),
+                                             collapsed: board.collapsedSticker)
+        return NSSize(width: size.width, height: size.height)
     }
 
     func windowDidEndLiveResize(_ notification: Notification) {

@@ -131,6 +131,13 @@ check("expand keeps an already open-sized window", StickerLayout.expandedHeight(
 check("collapse doesn't remember a tiny height", StickerLayout.heightToRemember(current: 60) == nil)
 check("collapse remembers a normal height", StickerLayout.heightToRemember(current: 475) == 475)
 
+let barDrag = StickerLayout.clampedSize(width: 120, height: 12, collapsed: true)
+check("collapsed bar can't be dragged smaller than itself", barDrag.width == 220 && barDrag.height == 40)
+let openDrag = StickerLayout.clampedSize(width: 300, height: 60, collapsed: false)
+check("open sticker stops at its minimum height", openDrag.width == 300 && openDrag.height == 150)
+let bigger = StickerLayout.clampedSize(width: 400, height: 500, collapsed: true)
+check("making it bigger is never limited", bigger.width == 400 && bigger.height == 500)
+
 print("Saved data compatibility")
 let old = #"[{"id":"11111111-1111-1111-1111-111111111111","name":"Old","color":"blue","wide":true,"fontSize":13,"sections":[]}]"#
 let decoded = try? JSONDecoder().decode([Board].self, from: Data(old.utf8))
