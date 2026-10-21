@@ -454,6 +454,16 @@ struct FocusRequest: Equatable {
     var caret: Int? = nil
 }
 
+/// Key auto-repeat: macOS sends ~30 repeats a second while a key is held. If moving to the
+/// next line takes longer than that, repeats pile up in the system's event queue and keep
+/// arriving after the key is released. A repeat that waited longer than one repeat interval
+/// is stale and is dropped, so the cursor stops as soon as the key is let go.
+enum KeyRepeat {
+    static let maxAge: Double = 0.04
+
+    static func isStale(isRepeat: Bool, age: Double) -> Bool { isRepeat && age > maxAge }
+}
+
 /// Where the caret lands when ↑/↓ moves to another line: the same position as in the
 /// line it left. Over several ↑/↓ in a row it keeps the column it started from, so
 /// passing a shorter line doesn't pull it to the left.
@@ -1471,8 +1481,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if !event.isARepeat { heldKeys.append(event) }
             return nil
         }
-        guard let key = Key(rawValue: event.keyCode),
-              let line = store.focusedLine,
+        guard let key = Key(rawValue: event.keyCode) else { return event }
+        if KeyRepeat.isStale(isRepeat: event.isARepeat, age: ProcessInfo.processInfo.systemUptime - event.timestamp),
+           store.focusedLine != nil {
+            return nil
+        }
+        guard let line = store.focusedLine,
               let editor = NSApp.keyWindow?.firstResponder as? NSTextView,
               let b = store.boards.firstIndex(where: { $0.lineOrder.contains(line) }),
               editor.string == store.boards[b].lineTitle(line)   // cursor is in this line's title

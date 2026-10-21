@@ -95,6 +95,23 @@ check("caret moved by hand starts a new column", CaretColumn.target(caret: 1, le
 check("caret at start stays at start", CaretColumn.place(CaretColumn.target(caret: 0, length: 5, sticky: nil), length: 9) == 0)
 check("Delete's 'end of line' marker", CaretColumn.place(.max, length: 7) == 7)
 
+print("Held keys (auto-repeat)")
+check("fresh repeat is used", !KeyRepeat.isStale(isRepeat: true, age: 0.005))
+check("repeat that waited in the queue is dropped", KeyRepeat.isStale(isRepeat: true, age: 0.2))
+check("a real key press is never dropped, however late", !KeyRepeat.isStale(isRepeat: false, age: 2))
+// Simulate holding ↓ for 1 s at 30 repeats/s while each move takes 80 ms, then releasing:
+// every repeat that waited longer than maxAge is dropped, so nothing runs on after release.
+var busyUntil = 0.0, moves = 0, lastMove = 0.0
+for n in 0..<30 {
+    let sent = Double(n) / 30
+    let handled = max(sent, busyUntil)
+    if n == 0 || !KeyRepeat.isStale(isRepeat: true, age: handled - sent) {
+        moves += 1; busyUntil = handled + 0.08; lastMove = handled
+    }
+}
+check("cursor stops right after the key is released (last move by 1.0 s)", lastMove <= 1.0)
+check("still moves several lines while held", moves >= 5)
+
 print("Saved data compatibility")
 let old = #"[{"id":"11111111-1111-1111-1111-111111111111","name":"Old","color":"blue","wide":true,"fontSize":13,"sections":[]}]"#
 let decoded = try? JSONDecoder().decode([Board].self, from: Data(old.utf8))
