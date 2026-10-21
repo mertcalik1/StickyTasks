@@ -119,6 +119,11 @@ struct Board: Identifiable, Codable, Equatable {
     var textColor: String?
     var fontStyle: FontStyle = .system
     var italic = false
+    var bold = false
+    var underline = false
+    /// Wider letter spacing.
+    var wide = false
+    var showCheckboxes = true
     var opacity = 0.95
     var fontSize = 13.0
     var hideDone = false
@@ -130,7 +135,8 @@ struct Board: Identifiable, Codable, Equatable {
     var background: Color { customColor.flatMap(Color.init(hex:)) ?? color.color }
 
     var style: NoteStyle {
-        NoteStyle(fontStyle: fontStyle, size: fontSize, italic: italic,
+        NoteStyle(fontStyle: fontStyle, size: fontSize, italic: italic, bold: bold,
+                  underline: underline, wide: wide, checkboxes: showCheckboxes,
                   ink: textColor.flatMap(Color.init(hex:)) ?? .black)
     }
 }
@@ -140,10 +146,27 @@ struct NoteStyle {
     var fontStyle: FontStyle = .system
     var size = 13.0
     var italic = false
+    var bold = false
+    var underline = false
+    var wide = false
+    var checkboxes = true
     var ink: Color = .black
 
+    /// Extra letter spacing when "Wide" is on.
+    var tracking: Double { wide ? size * 0.12 : 0 }
+
     func font(_ delta: Double = 0, weight: Font.Weight = .regular) -> Font {
-        fontStyle.font(size: size + delta, weight: weight, italic: italic)
+        fontStyle.font(size: size + delta, weight: bold ? weight.bolder : weight, italic: italic)
+    }
+}
+
+extension Font.Weight {
+    var bolder: Font.Weight {
+        switch self {
+        case .regular, .light, .thin, .ultraLight: return .bold
+        case .medium, .semibold: return .heavy
+        default: return .black
+        }
     }
 }
 
@@ -175,6 +198,10 @@ extension Board {
         textColor = try c.decodeIfPresent(String.self, forKey: .textColor)
         fontStyle = (try? c.decodeIfPresent(FontStyle.self, forKey: .fontStyle)) ?? d.fontStyle
         italic = try c.decodeIfPresent(Bool.self, forKey: .italic) ?? d.italic
+        bold = try c.decodeIfPresent(Bool.self, forKey: .bold) ?? d.bold
+        underline = try c.decodeIfPresent(Bool.self, forKey: .underline) ?? d.underline
+        wide = try c.decodeIfPresent(Bool.self, forKey: .wide) ?? d.wide
+        showCheckboxes = try c.decodeIfPresent(Bool.self, forKey: .showCheckboxes) ?? d.showCheckboxes
         opacity = try c.decodeIfPresent(Double.self, forKey: .opacity) ?? d.opacity
         fontSize = try c.decodeIfPresent(Double.self, forKey: .fontSize) ?? d.fontSize
         hideDone = try c.decodeIfPresent(Bool.self, forKey: .hideDone) ?? d.hideDone
@@ -454,6 +481,70 @@ func confirm(_ title: String, _ info: String, button: String = "Delete") -> Bool
     return alert.runModal() == .alertFirstButtonReturn
 }
 
+// MARK: - Line navigation
+
+/// Lets rows move the cursor like a text editor: every heading and visible task is a
+/// "line" in reading order, so arrows and Delete can jump to the line above or below.
+struct LineNavigator {
+    var order: [UUID] = []
+    var focus: (UUID) -> Void = { _ in }
+
+    func neighbor(of id: UUID, _ offset: Int) -> UUID? {
+        guard let i = order.firstIndex(of: id), order.indices.contains(i + offset) else { return nil }
+        return order[i + offset]
+    }
+
+    func move(from id: UUID, _ offset: Int) -> KeyPress.Result {
+        guard let target = neighbor(of: id, offset) else { return .ignored }
+        focus(target)
+        return .handled
+    }
+}
+
+private struct LineNavigatorKey: EnvironmentKey { static let defaultValue = LineNavigator() }
+
+extension EnvironmentValues {
+    var lines: LineNavigator {
+        get { self[LineNavigatorKey.self] }
+        set { self[LineNavigatorKey.self] = newValue }
+    }
+}
+
+/// Focusing an AppKit text field selects all of its text; put the caret at the end
+/// instead, so typing after a jump continues the line rather than replacing it.
+func placeCaretAtEnd() {
+    DispatchQueue.main.async {
+        guard let editor = NSApp.keyWindow?.firstResponder as? NSTextView else { return }
+        editor.setSelectedRange(NSRange(location: (editor.string as NSString).length, length: 0))
+    }
+}
+
+extension View {
+    /// Draws underline / strikethrough under a text field's text. Text fields ignore
+    /// SwiftUI's own `.underline()` and `.strikethrough()` while editable, so a clear
+    /// copy of the text carries the lines instead.
+    func lines(for text: String, font: Font, tracking: Double,
+               underline: Color? = nil, strikethrough: Color? = nil) -> some View {
+        overlay(alignment: .leading) {
+            if underline != nil || strikethrough != nil, !text.isEmpty {
+                Text(text)
+                    .font(font)
+                    .tracking(tracking)
+                    .underline(underline != nil, color: underline ?? .clear)
+                    .strikethrough(strikethrough != nil, color: strikethrough ?? .clear)
+                    .foregroundStyle(.clear)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+}
+
+func isBacktab(_ press: KeyPress) -> Bool {
+    (press.key == .tab && press.modifiers.contains(.shift)) || press.key == KeyEquivalent("\u{19}")
+}
+
 // MARK: - Task rows
 
 struct TaskRow: View {
@@ -462,10 +553,17 @@ struct TaskRow: View {
     @Environment(\.hideDone) var hideDone
     @Environment(\.resort) var resort
     @Environment(\.noteStyle) var style
+    @Environment(\.lines) var lines
     @Binding var item: TaskItem
     let onDelete: () -> Void
     let onReturn: () -> Void
     let onMove: (Int) -> Void
+    /// Makes this task a subtask of the one above it (Tab).
+    let onIndent: () -> Void
+    /// Moves this task one level out (Shift-Tab); nil at the top level of a heading.
+    let onOutdent: (() -> Void)?
+    /// Inserts a task right after this one in this task's own list (used to outdent a child).
+    let insertSibling: (TaskItem) -> Void
 
     @FocusState private var titleFocused: Bool
     @State private var hovering = false
@@ -474,32 +572,52 @@ struct TaskRow: View {
         let ink = style.ink
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
-                Button { item.setDone(!item.done) } label: {
-                    Image(systemName: item.done ? "checkmark.square.fill" : "square")
-                        .font(.system(size: style.size + 1))
-                        .foregroundStyle(item.done ? Color.green : ink.opacity(0.55))
+                if style.checkboxes {
+                    Button { item.setDone(!item.done) } label: {
+                        Image(systemName: item.done ? "checkmark.square.fill" : "square")
+                            .font(.system(size: style.size + 1))
+                            .foregroundStyle(item.done ? Color.green : ink.opacity(0.55))
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Text("•")
+                        .font(style.font())
+                        .foregroundStyle(ink.opacity(0.5))
                 }
-                .buttonStyle(.plain)
 
                 TextField("Task", text: $item.title)
                     .textFieldStyle(.plain)
                     .font(style.font())
-                    .strikethrough(item.done, color: ink.opacity(0.4))
+                    .tracking(style.tracking)
+                    .lines(for: item.title, font: style.font(), tracking: style.tracking,
+                           underline: style.underline ? ink.opacity(0.6) : nil,
+                           strikethrough: item.done ? ink.opacity(0.45) : nil)
                     .foregroundStyle(item.done ? ink.opacity(0.45) : ink)
                     .focused($titleFocused)
                     .onSubmit(onReturn)
                     .onChange(of: titleFocused) { _, focused in if !focused { resort() } }
+                    .onKeyPress(.upArrow) { lines.move(from: item.id, -1) }
+                    .onKeyPress(.downArrow) { lines.move(from: item.id, 1) }
+                    .onKeyPress(.delete) { deleteIfEmpty() }
+                    .onKeyPress(phases: .down) { press in
+                        guard press.key == .tab || isBacktab(press) else { return .ignored }
+                        if isBacktab(press) {
+                            guard let onOutdent else { return .ignored }
+                            store.requestFocus(item.id, context: context)
+                            onOutdent()
+                        } else {
+                            store.requestFocus(item.id, context: context)
+                            onIndent()
+                        }
+                        return .handled
+                    }
 
-                HStack(spacing: 4) {
-                    Button(action: addChild) { Image(systemName: "plus.circle") }
-                        .help("Add subtask")
-                    Button(action: onDelete) { Image(systemName: "trash") }
-                        .help("Delete")
-                }
-                .buttonStyle(.plain)
-                .font(.system(size: style.size - 1))
-                .foregroundStyle(ink.opacity(0.45))
-                .opacity(hovering ? 1 : 0)
+                Button(action: addChild) { Image(systemName: "plus.circle") }
+                    .help("Add subtask (or press Tab in the line below)")
+                    .buttonStyle(.plain)
+                    .font(.system(size: style.size - 1))
+                    .foregroundStyle(ink.opacity(0.45))
+                    .opacity(hovering ? 1 : 0)
 
                 TextField(hovering ? "note" : "", text: $item.note)
                     .textFieldStyle(.plain)
@@ -526,7 +644,14 @@ struct TaskRow: View {
                                 item: $child,
                                 onDelete: { [id = child.id] in item.children.remove(id: id) },
                                 onReturn: { [id = child.id] in insertChild(after: id) },
-                                onMove: { [id = child.id] offset in item.children.move(id: id, by: offset) }
+                                onMove: { [id = child.id] offset in item.children.move(id: id, by: offset) },
+                                onIndent: { [id = child.id] in item.children.indent(id: id) },
+                                onOutdent: { [id = child.id] in
+                                    guard let moved = item.children.first(where: { $0.id == id }) else { return }
+                                    item.children.remove(id: id)
+                                    insertSibling(moved)
+                                },
+                                insertSibling: { [id = child.id] new in item.children.insert(new, after: id) }
                             ))
                         }
                     }
@@ -535,6 +660,16 @@ struct TaskRow: View {
             }
         }
         .onAppear(perform: claimFocus)
+        .onChange(of: store.focusRequest) { claimFocus() }
+    }
+
+    /// Backspace on an empty line removes it and continues on the line above.
+    private func deleteIfEmpty() -> KeyPress.Result {
+        guard item.title.isEmpty, item.note.isEmpty, item.children.isEmpty else { return .ignored }
+        let previous = lines.neighbor(of: item.id, -1)
+        onDelete()
+        if let previous { lines.focus(previous) }
+        return .handled
     }
 
     private func addChild() {
@@ -552,7 +687,19 @@ struct TaskRow: View {
     private func claimFocus() {
         guard let request = store.focusRequest, request.id == item.id, request.context == context else { return }
         store.focusRequest = nil
-        DispatchQueue.main.async { titleFocused = true }
+        DispatchQueue.main.async {
+            titleFocused = true
+            placeCaretAtEnd()
+        }
+    }
+}
+
+extension Array where Element == TaskItem {
+    /// Moves the task into the end of the previous sibling's subtasks.
+    mutating func indent(id: UUID) {
+        guard let i = firstIndex(where: { $0.id == id }), i > 0 else { return }
+        let moved = remove(at: i)
+        self[i - 1].children.append(moved)
     }
 }
 
@@ -564,6 +711,7 @@ struct SectionView: View {
     @Environment(\.hideDone) var hideDone
     @Environment(\.resort) var resort
     @Environment(\.noteStyle) var style
+    @Environment(\.lines) var lines
     @Binding var section: TaskSection
     let onDelete: () -> Void
     let onMove: (Int) -> Void
@@ -589,18 +737,16 @@ struct SectionView: View {
                 TextField("Heading", text: $section.title)
                     .textFieldStyle(.plain)
                     .font(style.font(1, weight: .semibold))
-                    .underline()
+                    .tracking(style.tracking)
+                    .lines(for: section.title, font: style.font(1, weight: .semibold), tracking: style.tracking,
+                           underline: ink.opacity(0.8))
                     .foregroundStyle(ink)
                     .focused($titleFocused)
                     .onSubmit { addTask(atTop: true) }
                     .onChange(of: titleFocused) { _, focused in if !focused { resort() } }
-
-                let c = section.counts
-                if c.total > 0 {
-                    Text("\(c.done)/\(c.total)")
-                        .font(.system(size: style.size - 2, weight: .medium).monospacedDigit())
-                        .foregroundStyle(c.done == c.total ? Color.green : ink.opacity(0.45))
-                }
+                    .onKeyPress(.upArrow) { lines.move(from: section.id, -1) }
+                    .onKeyPress(.downArrow) { lines.move(from: section.id, 1) }
+                    .onKeyPress(.delete) { deleteIfEmpty() }
 
                 Group {
                     Button { addTask(atTop: false) } label: { Image(systemName: "plus") }
@@ -636,7 +782,10 @@ struct SectionView: View {
                                 item: $item,
                                 onDelete: { [id = item.id] in section.items.remove(id: id) },
                                 onReturn: { [id = item.id] in insertTask(after: id) },
-                                onMove: { [id = item.id] offset in section.items.move(id: id, by: offset) }
+                                onMove: { [id = item.id] offset in section.items.move(id: id, by: offset) },
+                                onIndent: { [id = item.id] in section.items.indent(id: id) },
+                                onOutdent: nil,
+                                insertSibling: { [id = item.id] new in section.items.insert(new, after: id) }
                             )
                         }
                     }
@@ -645,6 +794,16 @@ struct SectionView: View {
             }
         }
         .onAppear(perform: claimFocus)
+        .onChange(of: store.focusRequest) { claimFocus() }
+    }
+
+    /// Backspace in an empty heading with no tasks removes it, like deleting an empty line.
+    private func deleteIfEmpty() -> KeyPress.Result {
+        guard section.title.isEmpty, section.items.isEmpty else { return .ignored }
+        let previous = lines.neighbor(of: section.id, -1)
+        onDelete()
+        if let previous { lines.focus(previous) }
+        return .handled
     }
 
     private func addTask(atTop: Bool) {
@@ -677,7 +836,10 @@ struct SectionView: View {
     private func claimFocus() {
         guard let request = store.focusRequest, request.id == section.id, request.context == context else { return }
         store.focusRequest = nil
-        DispatchQueue.main.async { titleFocused = true }
+        DispatchQueue.main.async {
+            titleFocused = true
+            placeCaretAtEnd()
+        }
     }
 }
 
@@ -713,6 +875,25 @@ struct BoardView: View {
         .environment(\.hideDone, board.hideDone)
         .environment(\.resort, { if board.smartSort { board.applySmartSort() } })
         .environment(\.noteStyle, board.style)
+        .environment(\.lines, LineNavigator(order: lineOrder) { id in
+            store.requestFocus(id, context: context)
+        })
+    }
+
+    /// Headings and visible tasks in reading order.
+    private var lineOrder: [UUID] {
+        var ids: [UUID] = []
+        func walk(_ items: [TaskItem]) {
+            for item in items where !(board.hideDone && item.done) {
+                ids.append(item.id)
+                walk(item.children)
+            }
+        }
+        for section in board.sections {
+            ids.append(section.id)
+            if !section.collapsed { walk(section.items) }
+        }
+        return ids
     }
 
     private func addSection() {
@@ -1219,6 +1400,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         editMenu.addItem(.separator())
+        editMenu.addItem(item("Show Checkboxes", #selector(toggleCheckboxes), "k", [.command, .shift]))
         editMenu.addItem(item("Hide Completed", #selector(toggleHideDone), "h", [.command, .shift]))
         editMenu.addItem(item("Clear Completed", #selector(clearCompleted)))
         editMenu.addItem(.separator())
@@ -1233,7 +1415,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             fontMenu.addItem(entry)
         }
         fontMenu.addItem(.separator())
+        fontMenu.addItem(item("Bold", #selector(toggleBold), "b"))
         fontMenu.addItem(item("Italic", #selector(toggleItalic), "i"))
+        fontMenu.addItem(item("Underline", #selector(toggleUnderline), "u"))
+        fontMenu.addItem(item("Wide Spacing", #selector(toggleWide)))
         fontMenu.addItem(.separator())
         fontMenu.addItem(item("Bigger", #selector(fontBigger), "+"))
         fontMenu.addItem(item("Smaller", #selector(fontSmaller), "-"))
@@ -1329,6 +1514,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     @objc private func toggleItalic() { updateActiveBoard { $0.italic.toggle() } }
+    @objc private func toggleBold() { updateActiveBoard { $0.bold.toggle() } }
+    @objc private func toggleUnderline() { updateActiveBoard { $0.underline.toggle() } }
+    @objc private func toggleWide() { updateActiveBoard { $0.wide.toggle() } }
+    @objc private func toggleCheckboxes() { updateActiveBoard { $0.showCheckboxes.toggle() } }
     @objc private func fontBigger() { updateActiveBoard { $0.fontSize = min($0.fontSize + 1, 24) } }
     @objc private func fontSmaller() { updateActiveBoard { $0.fontSize = max($0.fontSize - 1, 10) } }
 
@@ -1443,8 +1632,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         alert.messageText = "StickyTasks Help"
         alert.informativeText = """
         • File ▸ New Sticker (⌘N) puts a new sticker on the desktop.
-        • Return in a task adds a new task below it.
-        • Hover a row for + (subtask) and trash (delete); right-click to move it.
+        • Write like in a text editor: Return starts a new line under the heading, Delete on an empty line removes it and goes back to the line above, ↑/↓ move between lines.
+        • Tab makes a line a subtask of the one above; Shift-Tab moves it back out.
+        • Hover a row for + (subtask); right-click to move or delete it.
+        • Edit ▸ Show Checkboxes switches between checkboxes and plain bullets.
         • Hover a sticker's top edge for smaller/bigger text and hide.
         • Font and Color menus change the sticker you clicked last.
         • Edit ▸ Smart Sort keeps numbered tasks with the same name in order (Homework 1 before Homework 2).
@@ -1473,6 +1664,10 @@ extension AppDelegate: NSMenuItemValidation {
         case #selector(toggleHideDone): menuItem.state = board.hideDone ? .on : .off
         case #selector(toggleSmartSort): menuItem.state = board.smartSort ? .on : .off
         case #selector(toggleItalic): menuItem.state = board.italic ? .on : .off
+        case #selector(toggleBold): menuItem.state = board.bold ? .on : .off
+        case #selector(toggleUnderline): menuItem.state = board.underline ? .on : .off
+        case #selector(toggleWide): menuItem.state = board.wide ? .on : .off
+        case #selector(toggleCheckboxes): menuItem.state = board.showCheckboxes ? .on : .off
         case #selector(setFontStyle(_:)): menuItem.state = board.fontStyle.rawValue == value as? String ? .on : .off
         case #selector(setTextColor(_:)): menuItem.state = (board.textColor ?? "") == value as? String ? .on : .off
         case #selector(setNoteColor(_:)):

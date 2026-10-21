@@ -14,11 +14,13 @@
 ## Active Follow-ups
 
 - No automated tests yet.
+- Keyboard editing (Return, Delete, arrows, Tab) has not been checked live by an agent; the background automation could not send those keys.
 - No app icon yet (`build.sh` copies `AppIcon.icns` if one is added).
 - Optional: a read-only WidgetKit widget would need an Xcode project and signing (see [[decisions/0002-native-sticker-windows]]).
 
 ## Recent Changelog
 
+- 2026-10-21: **Text-editor typing, checkbox toggle, more font styles.** Removed the done/total count beside headings and the trash button on rows. Return adds a line under the current one, Delete on an empty line removes it and moves to the line above, ↑/↓ move between lines, Tab / Shift-Tab indent and outdent. Edit ▸ Show Checkboxes (⇧⌘K) switches checkboxes and bullets. Font ▸ Bold (⌘B), Underline (⌘U), Wide Spacing. Underline and strikethrough are drawn as an overlay because editable text fields ignore them. New `boards.json` fields: `bold`, `underline`, `wide`, `showCheckboxes`.
 - 2026-10-21: **Smart Sort.** Edit ▸ Smart Sort (per sticker, off by default) puts numbered tasks and headings that share a name in number order — "Ödev 1" before "Ödev 2", "Week 2" before "Week 10" — while other items keep their places. Runs when turned on and whenever a title edit finishes. New `boards.json` field `smartSort`.
 - 2026-10-21: **Sticker-only app, text export/import.** Removed the main window: File ▸ New Sticker (⌘N) puts a new sticker straight on the desktop, sticker names are edited in place, and hidden stickers come back from the Window menu, the status item, or a Dock click. Sticker header has smaller/bigger text buttons. File menu gained Import Text… (⌘O), Export Text… (⌘E), Copy as Text (⌥⌘C) and New Sticker from Clipboard (⌥⌘V) using a Markdown checklist format ([[contracts/text-format]]).
 - 2026-10-21: **Stickies-style menu bar, English UI.** Appearance settings moved from the sticker popover to the menu bar: File, Edit, Font (font styles, Italic, Bigger/Smaller, Text Color), Color (note colors, Custom Color…, Opacity), Window (sticker position), Help. Menus act on the focused sticker or the board open in the main window. All UI text is now English.
