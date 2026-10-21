@@ -33,7 +33,9 @@
 ## Validation before finishing
 
 - Code validation:
+  - `./test.sh` must print "All tests passed." (model logic: Smart Sort, text export/import, line editing, saved-data compatibility).
   - `./build.sh` must compile with no errors.
+  - Test from the terminal only; do not take over Mert's screen (clicking/typing in the app) to test. If something can only be checked in the UI, ask Mert to try it.
   - `./build.sh --install` then open `~/Applications/StickyTasks.app` and check the stickers and menus.
 - Docs-only validation:
   - Review Markdown files.
@@ -47,5 +49,5 @@
 - Source root: `Sources/`
 - Main entrypoint: `Sources/main.swift` (bottom of file starts `NSApplication`)
 - Build script: `build.sh`; bundle metadata: `Info.plist`
-- Tests: none yet.
+- Tests: `Tests/Tests.swift`, run by `./test.sh` (compiles it with `Sources/main.swift` minus the app start-up block).
 - User data (not in repo): `~/Library/Application Support/StickyTasks/boards.json`

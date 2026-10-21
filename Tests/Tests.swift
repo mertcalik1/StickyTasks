@@ -1,0 +1,86 @@
+// Command-line tests for StickyTasks' model logic. Run with ./test.sh.
+// test.sh compiles this file together with Sources/main.swift (minus its app start-up).
+
+import Foundation
+
+var failures = 0
+
+func check(_ label: String, _ ok: Bool) {
+    print(ok ? "  PASS" : "  FAIL", label)
+    if !ok { failures += 1 }
+}
+
+func titles(_ items: [String]) -> [String] { SmartSort.ordered(items, title: { $0 }) }
+
+print("Smart Sort")
+check("numbered names sort, others stay", titles(["Ödev 2", "Midterm", "Ödev 1", "Final"]) == ["Ödev 1", "Midterm", "Ödev 2", "Final"])
+check("numbers compare as numbers", titles(["Week 10", "Week 2", "Week 1"]) == ["Week 1", "Week 2", "Week 10"])
+check("case-insensitive", titles(["Ödev 2", "ödev 1"]) == ["ödev 1", "Ödev 2"])
+check("spaces/punctuation ignored", titles(["(Grup) Ödev 2", "(Grup)Ödev 1 "]) == ["(Grup)Ödev 1 ", "(Grup) Ödev 2"])
+check("different names never move", titles(["Quiz 2", "Ödev 1"]) == ["Quiz 2", "Ödev 1"])
+check("multi-part numbers", titles(["Chapter 2.3", "Chapter 2.1", "Chapter 1.9"]) == ["Chapter 1.9", "Chapter 2.1", "Chapter 2.3"])
+var sorted = Board()
+sorted.sections = [
+    TaskSection(title: "Hafta 3"),
+    TaskSection(title: "Hafta 1", items: [
+        TaskItem(title: "Soru 5"),
+        TaskItem(title: "Soru 2", children: [TaskItem(title: "b 2"), TaskItem(title: "b 1")]),
+    ]),
+]
+sorted.applySmartSort()
+check("headings, tasks and subtasks all sort",
+      sorted.sections.map(\.title) == ["Hafta 1", "Hafta 3"]
+      && sorted.sections[0].items.map(\.title) == ["Soru 2", "Soru 5"]
+      && sorted.sections[0].items[0].children.map(\.title) == ["b 1", "b 2"])
+
+print("Text export / import")
+func shape(_ b: Board) -> [[String]] {
+    b.sections.map { s in
+        var out = [s.title]
+        func walk(_ items: [TaskItem], _ depth: Int) {
+            for i in items { out.append("\(depth)|\(i.title)|\(i.note)|\(i.done)"); walk(i.children, depth + 1) }
+        }
+        walk(s.items, 0)
+        return out
+    }
+}
+let sample = Sample.boards[0]
+let roundTrip = TextFormat.parse(TextFormat.export(sample), fallbackName: "x")
+check("round trip keeps name", roundTrip.name == sample.name)
+check("round trip keeps every task, note, tick and level", shape(roundTrip) == shape(sample))
+let plain = TextFormat.parse("Groceries:\nmilk\n  2 litres\n* eggs — 12\n[x] bread\nWork:\n- email Ali", fallbackName: "Pasted")
+check("plain list: headings, subtasks, notes, ticks",
+      shape(plain) == [["Groceries", "0|milk||false", "1|2 litres||false", "0|eggs|12|false", "0|bread||true"],
+                       ["Work", "0|email Ali||false"]])
+check("no # line → fallback name", plain.name == "Pasted")
+
+print("Line editing (Delete, Tab, Shift-Tab)")
+let a = TaskItem(title: "A"), empty = TaskItem(title: "", note: "%30"), c = TaskItem(title: "C")
+var lines = Board()
+lines.sections = [TaskSection(title: "H", items: [a, empty, c]), TaskSection(title: "", items: [])]
+check("line order", lines.lineOrder == [lines.sections[0].id, a.id, empty.id, c.id, lines.sections[1].id])
+check("emptied task with a note can be deleted", lines.canRemoveLine(empty.id))
+check("task with text can't be deleted", !lines.canRemoveLine(a.id))
+lines.removeLine(empty.id)
+check("delete removes the line", lines.sections[0].items.map(\.id) == [a.id, c.id])
+check("empty heading can be deleted", lines.canRemoveLine(lines.sections[1].id))
+lines.indentTask(c.id)
+check("Tab makes a subtask", lines.sections[0].items.count == 1 && lines.sections[0].items[0].children.map(\.id) == [c.id])
+check("first line can't be indented", !lines.indentTask(a.id))
+check("task with subtasks can't be deleted", !lines.canRemoveLine(a.id))
+lines.outdentTask(c.id)
+check("Shift-Tab moves it back out", lines.sections[0].items.map(\.id) == [a.id, c.id])
+
+print("Saved data compatibility")
+let old = #"[{"id":"11111111-1111-1111-1111-111111111111","name":"Old","color":"blue","wide":true,"fontSize":13,"sections":[]}]"#
+let decoded = try? JSONDecoder().decode([Board].self, from: Data(old.utf8))
+check("old boards.json without new fields still loads", decoded?.first?.name == "Old")
+check("old Wide Spacing becomes kerning", (decoded?.first?.kern ?? 0) > 0)
+var styled = Board()
+styled.bold = true; styled.fontSize = 20; styled.color = .pink; styled.customFontName = "Avenir"
+var target = Board()
+target.copyAppearance(from: styled)
+check("Copy/Paste Style copies the look", target.bold && target.fontSize == 20 && target.color == .pink && target.customFontName == "Avenir")
+
+print(failures == 0 ? "\nAll tests passed." : "\n\(failures) test(s) failed.")
+exit(failures == 0 ? 0 : 1)

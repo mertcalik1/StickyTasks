@@ -7,19 +7,19 @@
 - Branch: `main`
 - Runtime/stack: Swift (AppKit + SwiftUI), macOS 14+, built with `swiftc` via `build.sh`.
 - Current architecture summary: single-file app (`Sources/main.swift`). A `Store` holds boards and saves them to JSON; an `AppDelegate` owns one sticker window per visible board, the Stickies-style menu bar, and a menu bar (status) item. See [[architecture/overview]].
-- Code validation: `./build.sh` compiles cleanly; manual check via `./build.sh --install`.
+- Code validation: `./test.sh` (command-line tests) and `./build.sh`; testing is done from the terminal, not by driving the UI.
 - Docs-only validation: Review Markdown files, links, and wikilinks.
 - Secret/link checks: Check that no real tokens, passwords, private keys, production hostnames, or private config values are present.
 
 ## Active Follow-ups
 
-- No automated tests yet.
-- Tab / Shift-Tab is unit-tested at the model level but not yet checked live.
+- UI-only behavior (focus, scrolling, window levels) is not covered by `./test.sh`; Mert checks it by hand.
 - No app icon yet (`build.sh` copies `AppIcon.icns` if one is added).
 - Optional: a read-only WidgetKit widget would need an Xcode project and signing (see [[decisions/0002-native-sticker-windows]]).
 
 ## Recent Changelog
 
+- 2026-10-21: **Command-line tests.** Added `./test.sh` + `Tests/Tests.swift` (23 checks: Smart Sort, text export/import round trip, line editing, old `boards.json` loading, Copy/Paste Style). Testing is now terminal-only.
 - 2026-10-21: **Side notes grow to the left.** The note field on the right of a task sizes itself to its text (min the old column width, max 20× font size), anchored to the right edge, so longer notes extend leftward instead of being cut off on the right. Verified live.
 - 2026-10-21: **No lag on fast Return, collapse button, follow cursor.** Keys typed while the cursor is moving to a new line (after Return, Delete, ↑/↓, Tab) are held and replayed once the new field has the cursor, so fast typing never lands in the old line. The sticker scrolls to keep the cursor's line in view. A ⌃/⌄ button next to ✕ collapses the sticker to its title. Verified live: "a1⏎b2⏎c3⏎d4⏎e5" typed in one burst lands in order; collapse/expand restores the height.
 - 2026-10-21: **Smoother typing.** Each sticker now has one `FocusState` (`BoardView.focusedLine`) instead of one per row; Return focuses the new line directly. Rows no longer observe the whole `Store`; focus requests live in `FocusCenter`. `BoardHost` (Equatable) skips redrawing stickers whose board didn't change, so typing in one sticker no longer re-renders the others. Verified live: Return, Delete on an empty line, ↑, and Smart Sort on leaving a line.
