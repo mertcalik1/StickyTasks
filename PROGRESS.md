@@ -20,6 +20,7 @@
 
 ## Recent Changelog
 
+- 2026-10-22: **Shrinking ends at the collapsed bar.** Open stickers can be dragged down to exactly the bar size (220 × 40 pt) and no smaller; letting go at bar height (≤ 60 pt) turns the sticker into the collapsed bar, and ⌄ reopens it to its pre-drag height. Short open stickers (e.g. 100 pt) keep their size across launches.
 - 2026-10-22: **Stickers can't be dragged smaller than the collapsed bar.** Mouse resizes are clamped in `windowWillResize` (`StickerLayout.clampedSize`): never below 220 × 40 pt (the bar), or 150 pt tall when open, even if the window's own minimum size was reset.
 - 2026-10-21: **Collapse fixes and look.** Expanding a collapsed sticker that had been dragged a little taller left it tiny, hiding its tasks; expand now always restores the remembered height (min 150 pt), and collapse only remembers open-sized heights (`StickerLayout.expandedHeight` / `heightToRemember`). A collapsed sticker is a fully rounded bar with the title and buttons centered vertically.
 - 2026-10-21: **Small stickers keep their text visible.** In a narrow sticker the side note now gives up space first (`StickerLayout.noteWidth`), so task text always keeps room for about five characters instead of being squeezed to nothing. Dragging a collapsed sticker taller re-opens it (`windowDidEndLiveResize`) instead of showing an empty sticker.

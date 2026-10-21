@@ -471,10 +471,14 @@ enum StickerLayout {
     /// Narrowest a sticker gets: room for the title and its buttons.
     static let minimumWidth = 220.0
 
-    /// Size a mouse resize may end at: never smaller than the collapsed bar (or, when open,
-    /// than the open minimum).
-    static func clampedSize(width: Double, height: Double, collapsed: Bool) -> (width: Double, height: Double) {
-        (max(width, minimumWidth), max(height, collapsed ? collapsedHeight : minimumOpenHeight))
+    /// Size a mouse resize may reach: shrinking stops exactly at the collapsed bar's size.
+    static func clampedSize(width: Double, height: Double) -> (width: Double, height: Double) {
+        (max(width, minimumWidth), max(height, collapsedHeight))
+    }
+
+    /// An open sticker dragged down to (about) the bar's height becomes the collapsed bar.
+    static func snapsToBar(height: Double) -> Bool {
+        height <= collapsedHeight + 20
     }
 
     /// Height to remember when collapsing; nil keeps the earlier one (a window that was
@@ -486,7 +490,7 @@ enum StickerLayout {
     /// Height to open a collapsed sticker to: the remembered height, never less than the
     /// open minimum — even if the collapsed sticker was dragged a little taller first.
     static func expandedHeight(current: Double, remembered: Double?) -> Double? {
-        guard current < minimumOpenHeight else { return nil } // already open-sized: keep it
+        guard snapsToBar(height: current) else { return nil } // not bar-sized: keep the user's size
         return max(remembered ?? 400, minimumOpenHeight)
     }
 
@@ -1379,10 +1383,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                let i = store.boards.firstIndex(where: { $0.id == board.id }) {
                 store.boards[i].expandedHeight = height
             }
-            window.minSize = NSSize(width: 220, height: collapsedHeight)
+            window.minSize = NSSize(width: StickerLayout.minimumWidth, height: StickerLayout.collapsedHeight)
             frame.size.height = collapsedHeight
         } else {
-            window.minSize = NSSize(width: 220, height: StickerLayout.minimumOpenHeight)
+            window.minSize = NSSize(width: StickerLayout.minimumWidth, height: StickerLayout.collapsedHeight)
             guard let height = StickerLayout.expandedHeight(current: Double(frame.height),
                                                             remembered: board.expandedHeight)
             else { return }
@@ -1412,7 +1416,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         window.isMovableByWindowBackground = true
         window.isReleasedWhenClosed = false
         window.isExcludedFromWindowsMenu = true
-        window.minSize = NSSize(width: 220, height: 150)
+        window.minSize = NSSize(width: StickerLayout.minimumWidth, height: StickerLayout.collapsedHeight)
         window.delegate = self
 
         let host = FirstClickHostingView(rootView: StickyView(boardID: board.id).environmentObject(store))
@@ -1625,21 +1629,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
         guard let id = stickies.first(where: { $0.value === sender })?.key,
               let board = store.boards.first(where: { $0.id == id }) else { return frameSize }
-        let size = StickerLayout.clampedSize(width: Double(frameSize.width), height: Double(frameSize.height),
-                                             collapsed: board.collapsedSticker)
+        _ = board
+        let size = StickerLayout.clampedSize(width: Double(frameSize.width), height: Double(frameSize.height))
         return NSSize(width: size.width, height: size.height)
+    }
+
+    private var resizeStartHeight: [UUID: Double] = [:]
+
+    func windowWillStartLiveResize(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow,
+              let id = stickies.first(where: { $0.value === window })?.key else { return }
+        resizeStartHeight[id] = Double(window.frame.height)
     }
 
     func windowDidEndLiveResize(_ notification: Notification) {
         guard let window = notification.object as? NSWindow,
               let id = stickies.first(where: { $0.value === window })?.key,
-              let i = store.boards.firstIndex(where: { $0.id == id }),
-              store.boards[i].collapsedSticker,
+              let i = store.boards.firstIndex(where: { $0.id == id }) else { return }
+        let startHeight = resizeStartHeight.removeValue(forKey: id)
+
+        // Dragged an open sticker down to the bar: it becomes the collapsed bar, and ⌄
+        // opens it back to the height it had before the drag.
+        if !store.boards[i].collapsedSticker, StickerLayout.snapsToBar(height: Double(window.frame.height)) {
+            if let start = startHeight, let height = StickerLayout.heightToRemember(current: start) {
+                store.boards[i].expandedHeight = height
+            }
+            stickyCollapsed[id] = true
+            var frame = window.frame
+            frame.origin.y = frame.maxY - collapsedHeight
+            frame.size.height = collapsedHeight
+            window.setFrame(frame, display: true)
+            window.invalidateShadow()
+            store.boards[i].collapsedSticker = true
+            return
+        }
+
+        guard store.boards[i].collapsedSticker,
               StickerLayout.expandsOnResize(height: window.frame.height, collapsedHeight: collapsedHeight)
         else { return }
         // The window already has the size the user dragged it to; just show the contents again.
         stickyCollapsed[id] = false
-        window.minSize = NSSize(width: 220, height: StickerLayout.minimumOpenHeight)
+        window.minSize = NSSize(width: StickerLayout.minimumWidth, height: StickerLayout.collapsedHeight)
         if window.frame.height < StickerLayout.minimumOpenHeight {
             var frame = window.frame
             frame.origin.y = frame.maxY - StickerLayout.minimumOpenHeight
