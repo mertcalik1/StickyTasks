@@ -23,7 +23,7 @@ Requires macOS 14+ and the Xcode Command Line Tools.
 - Type like in a text editor: Return adds a line under the current one, Delete on an empty line removes it and jumps to the line above, ↑/↓ move between lines.
 - Tab makes a line a subtask of the line above; Shift-Tab moves it back out.
 - Hover a row for ➕ (subtask); right-click to move or delete it.
-- **Edit ▸ Show Checkboxes** switches between checkboxes and plain bullets; **Font** has Bold, Italic, Underline and Wide Spacing.
+- **Edit ▸ Show Checkboxes** switches between a checklist and plain text that reads like a normal note; **Font** has Bold, Italic, Underline and Wide Spacing.
 - The ✓ icon in the menu bar shows hidden stickers and toggles "launch at login".
 - Data is saved automatically to `~/Library/Application Support/StickyTasks/boards.json`.
 

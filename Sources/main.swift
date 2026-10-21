@@ -635,6 +635,8 @@ struct TaskRow: View {
 
     var body: some View {
         let ink = style.ink
+        // Without checkboxes a sticker reads like plain text: no marker, no done styling.
+        let done = style.checkboxes && item.done
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
                 if style.checkboxes {
@@ -644,20 +646,16 @@ struct TaskRow: View {
                             .foregroundStyle(item.done ? Color.green : ink.opacity(0.55))
                     }
                     .buttonStyle(.plain)
-                } else {
-                    Text("•")
-                        .font(style.font())
-                        .foregroundStyle(ink.opacity(0.5))
                 }
 
-                TextField("Task", text: $item.title)
+                TextField(style.checkboxes ? "Task" : "", text: $item.title)
                     .textFieldStyle(.plain)
                     .font(style.font())
                     .tracking(style.tracking)
                     .lines(for: item.title, font: style.font(), tracking: style.tracking,
                            underline: style.underline ? ink.opacity(0.6) : nil,
-                           strikethrough: item.done ? ink.opacity(0.45) : nil)
-                    .foregroundStyle(item.done ? ink.opacity(0.45) : ink)
+                           strikethrough: done ? ink.opacity(0.45) : nil)
+                    .foregroundStyle(done ? ink.opacity(0.45) : ink)
                     .focused($titleFocused)
                     .onSubmit(onReturn)
                     .onChange(of: titleFocused) { _, focused in
@@ -668,9 +666,10 @@ struct TaskRow: View {
                 Button(action: addChild) { Image(systemName: "plus.circle") }
                     .help("Add subtask (or press Tab in the line below)")
                     .buttonStyle(.plain)
+                    .disabled(!style.checkboxes)
                     .font(.system(size: style.size - 1))
                     .foregroundStyle(ink.opacity(0.45))
-                    .opacity(hovering ? 1 : 0)
+                    .opacity(hovering && style.checkboxes ? 1 : 0)
 
                 TextField(hovering ? "note" : "", text: $item.note)
                     .textFieldStyle(.plain)
@@ -1694,7 +1693,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         • Write like in a text editor: Return starts a new line under the heading, Delete on an empty line removes it and goes back to the line above, ↑/↓ move between lines.
         • Tab makes a line a subtask of the one above; Shift-Tab moves it back out.
         • Hover a row for + (subtask); right-click to move or delete it.
-        • Edit ▸ Show Checkboxes switches between checkboxes and plain bullets.
+        • Edit ▸ Show Checkboxes switches between a checklist and plain text.
         • Hover a sticker's top edge for smaller/bigger text and hide.
         • Font and Color menus change the sticker you clicked last.
         • Edit ▸ Smart Sort keeps numbered tasks with the same name in order (Homework 1 before Homework 2).
