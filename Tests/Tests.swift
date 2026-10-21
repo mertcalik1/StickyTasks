@@ -53,6 +53,18 @@ check("plain list: headings, subtasks, notes, ticks",
       shape(plain) == [["Groceries", "0|milk||false", "1|2 litres||false", "0|eggs|12|false", "0|bread||true"],
                        ["Work", "0|email Ali||false"]])
 check("no # line → fallback name", plain.name == "Pasted")
+var tricky = Board()
+tricky.sections = [TaskSection(title: "Notes — week 3", items: [
+    TaskItem(title: "A — B"),
+    TaskItem(title: "Plan", note: "x — y"),
+    TaskItem(title: "Dash—no spaces", note: "%30"),
+    TaskItem(title: "[x] looks done"),
+    TaskItem(title: "Ends with colon:"),
+])]
+let trickyBack = TextFormat.parse(TextFormat.export(tricky), fallbackName: "x")
+check("em dash in a title survives a round trip", shape(trickyBack) == shape(tricky))
+check("export file name drops / and :", TextFormat.fileName(for: "Proje/Ödev: 2") == "Proje-Ödev- 2.md")
+check("empty name exports as Sticker.md", TextFormat.fileName(for: "  ") == "Sticker.md")
 
 print("Line editing (Delete, Tab, Shift-Tab)")
 let a = TaskItem(title: "A"), empty = TaskItem(title: "", note: "%30"), c = TaskItem(title: "C")

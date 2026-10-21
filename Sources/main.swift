@@ -1098,12 +1098,24 @@ struct BoardHost: View, Equatable {
 enum TextFormat {
     static let noteSeparator = " — "
 
+    /// An em dash typed inside a title or note is written as "\—" so it can't be mistaken
+    /// for the title/note separator when the text is read back.
+    static func escape(_ text: String) -> String { text.replacingOccurrences(of: "—", with: "\\—") }
+    static func unescape(_ text: String) -> String { text.replacingOccurrences(of: "\\—", with: "—") }
+
+    /// A safe file name for exporting: "/" and ":" can't be used in macOS file names.
+    static func fileName(for name: String) -> String {
+        let cleaned = name.components(separatedBy: CharacterSet(charactersIn: "/:")).joined(separator: "-")
+            .trimmingCharacters(in: .whitespaces)
+        return (cleaned.isEmpty ? "Sticker" : cleaned) + ".md"
+    }
+
     static func export(_ board: Board) -> String {
         var lines = ["# \(board.name)"]
         func add(_ items: [TaskItem], depth: Int) {
             for item in items {
-                var line = String(repeating: "  ", count: depth) + "- [\(item.done ? "x" : " ")] \(item.title)"
-                if !item.note.isEmpty { line += noteSeparator + item.note }
+                var line = String(repeating: "  ", count: depth) + "- [\(item.done ? "x" : " ")] \(escape(item.title))"
+                if !item.note.isEmpty { line += noteSeparator + escape(item.note) }
                 lines.append(line)
                 add(item.children, depth: depth + 1)
             }
@@ -1176,10 +1188,13 @@ enum TextFormat {
 
             var title = String(rest)
             var note = ""
-            if let range = title.range(of: noteSeparator, options: .backwards) {
+            // Escaped dashes ("\—") never match the separator, so the first match is the real one.
+            if let range = title.range(of: noteSeparator) {
                 note = String(title[range.upperBound...])
                 title = String(title[..<range.lowerBound])
             }
+            title = unescape(title)
+            note = unescape(note)
             if sections.isEmpty { sections.append(TaskSection(title: "Notes")) }
             append(TaskItem(title: title, note: note, done: done), depth: indent / 2,
                    to: &sections[sections.count - 1].items)
@@ -1451,7 +1466,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func handleEditorKey(_ event: NSEvent) -> NSEvent? {
         if cursorMoving, NSApp.keyWindow.map({ w in stickies.values.contains { $0 === w } }) == true {
-            heldKeys.append(event)
+            // Auto-repeat (a key held down) is dropped, not queued: queued repeats would keep
+            // replaying after the key is released and run the cursor down the sticker.
+            if !event.isARepeat { heldKeys.append(event) }
             return nil
         }
         guard let key = Key(rawValue: event.keyCode),
@@ -1470,7 +1487,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         switch key {
         case .returnKey, .enter:
             // The field's own Return handler adds the line; just hold what's typed next.
-            guard modifiers.isEmpty else { return event }
+            // While a character is being composed (accent keys), Return only finishes it.
+            guard modifiers.isEmpty, !editor.hasMarkedText() else { return event }
             beginCursorMove()
             return event
         case .backspace:
@@ -1742,7 +1760,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         fileMenu.addItem(item("New Sticker from Clipboard", #selector(pasteAsSticker), "v", [.command, .option, .shift]))
         fileMenu.addItem(.separator())
         fileMenu.addItem(NSMenuItem(title: "Hide Sticker", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
-        fileMenu.addItem(item("Delete Sticker…", #selector(deleteActiveBoard), "\u{8}"))
+        fileMenu.addItem(item("Delete Sticker…", #selector(deleteActiveBoard), "\u{8}", [.command, .shift]))
 
         // Edit
         let editMenu = NSMenu(title: "Edit")
@@ -1950,7 +1968,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// Sent by the Fonts panel: any installed font and size can be picked.
     @objc func changeFont(_ sender: Any?) {
-        guard let id = fontTargetBoard, let i = store.boards.firstIndex(where: { $0.id == id }) else { return }
+        guard let id = activeBoardID ?? fontTargetBoard,
+              let i = store.boards.firstIndex(where: { $0.id == id }) else { return }
         let manager = sender as? NSFontManager ?? NSFontManager.shared
         let font = manager.convert(currentNSFont(store.boards[i]))
         store.boards[i].customFontName = font.fontName
@@ -2024,8 +2043,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     /// Float on Top switches between floating and sitting on the desktop.
+    /// Level each sticker had before Float on Top, so turning it off puts it back.
+    private var levelBeforeFloat: [UUID: StickyLevel] = [:]
+
     @objc private func toggleFloat() {
-        updateActiveBoard { $0.level = $0.level == .floating ? .desktop : .floating }
+        guard let id = activeBoardID else { return }
+        updateActiveBoard { board in
+            if board.level == .floating {
+                board.level = levelBeforeFloat.removeValue(forKey: id) ?? .desktop
+            } else {
+                levelBeforeFloat[id] = board.level
+                board.level = .floating
+            }
+        }
     }
 
     @objc private func toggleTranslucent() {
@@ -2117,7 +2147,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard let board = activeBoard else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [markdownType, .plainText]
-        panel.nameFieldStringValue = (board.name.isEmpty ? "Sticker" : board.name) + ".md"
+        panel.nameFieldStringValue = TextFormat.fileName(for: board.name)
         NSApp.activate(ignoringOtherApps: true)
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
@@ -2183,8 +2213,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     @objc private func colorPanelChanged(_ panel: NSColorPanel) {
+        // Applies to the sticker clicked last, even if that changed while the panel was open.
         guard let target = colorTarget,
-              let i = store.boards.firstIndex(where: { $0.id == target.board }) else { return }
+              let i = store.boards.firstIndex(where: { $0.id == (activeBoardID ?? target.board) }) else { return }
         let hex = Color(nsColor: panel.color).hex
         switch target.kind {
         case .background: store.boards[i].customColor = hex

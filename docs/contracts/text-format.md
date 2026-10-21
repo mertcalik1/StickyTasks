@@ -17,7 +17,7 @@
 - `# ` line: sticker name.
 - `## ` line: heading.
 - `- [ ]` / `- [x]`: task; two spaces of indent per subtask level.
-- ` — ` (space, em dash, space): separates a task's side note.
+- ` — ` (space, em dash, space): separates a task's side note. An em dash inside a title or note is written as `\—`, so it is never read as the separator.
 
 ## Import
 
