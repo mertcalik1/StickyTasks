@@ -13,6 +13,7 @@
 
 ## Active Follow-ups
 
+- Windows version (Electron, `windows/`) is paused at Mert's request, half-built and not committed: model, main process, sticker window and tests are written but untested; still to do: run `npm test` / `npm run smoke`, GitHub Actions build of the installer, version tag `v1.0.0`.
 - UI-only behavior (focus, scrolling, window levels) is not covered by `./test.sh`; Mert checks it by hand.
 - No app icon yet (`build.sh` copies `AppIcon.icns` if one is added).
 - Optional: a read-only WidgetKit widget would need an Xcode project and signing (see [[decisions/0002-native-sticker-windows]]).
