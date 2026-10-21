@@ -19,6 +19,7 @@
 
 ## Recent Changelog
 
+- 2026-10-21: **↑/↓ keep the caret column.** Moving between lines with the arrows keeps the caret at the same character position (clamped to shorter lines), and remembers the starting column across consecutive ↑/↓ like a text editor. Delete still jumps to the end of the line above; Tab keeps the caret where it was. Logic in `CaretColumn`, covered by `./test.sh` (30 checks).
 - 2026-10-21: **Command-line tests.** Added `./test.sh` + `Tests/Tests.swift` (23 checks: Smart Sort, text export/import round trip, line editing, old `boards.json` loading, Copy/Paste Style). Testing is now terminal-only.
 - 2026-10-21: **Side notes grow to the left.** The note field on the right of a task sizes itself to its text (min the old column width, max 20× font size), anchored to the right edge, so longer notes extend leftward instead of being cut off on the right. Verified live.
 - 2026-10-21: **No lag on fast Return, collapse button, follow cursor.** Keys typed while the cursor is moving to a new line (after Return, Delete, ↑/↓, Tab) are held and replayed once the new field has the cursor, so fast typing never lands in the old line. The sticker scrolls to keep the cursor's line in view. A ⌃/⌄ button next to ✕ collapses the sticker to its title. Verified live: "a1⏎b2⏎c3⏎d4⏎e5" typed in one burst lands in order; collapse/expand restores the height.

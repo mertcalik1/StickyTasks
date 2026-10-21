@@ -71,6 +71,18 @@ check("task with subtasks can't be deleted", !lines.canRemoveLine(a.id))
 lines.outdentTask(c.id)
 check("Shift-Tab moves it back out", lines.sections[0].items.map(\.id) == [a.id, c.id])
 
+print("Caret column on ↑/↓")
+// Lines of length 10, 3 and 12; start at column 8 in the first and press ↓ twice.
+var column = CaretColumn.target(caret: 8, length: 10, sticky: nil)
+check("first move keeps the column", column == 8)
+check("short line puts caret at its end", CaretColumn.place(column, length: 3) == 3)
+column = CaretColumn.target(caret: 3, length: 3, sticky: column)
+check("next move remembers the original column", column == 8)
+check("longer line gets the original column back", CaretColumn.place(column, length: 12) == 8)
+check("caret moved by hand starts a new column", CaretColumn.target(caret: 1, length: 3, sticky: 8) == 1)
+check("caret at start stays at start", CaretColumn.place(CaretColumn.target(caret: 0, length: 5, sticky: nil), length: 9) == 0)
+check("Delete's 'end of line' marker", CaretColumn.place(.max, length: 7) == 7)
+
 print("Saved data compatibility")
 let old = #"[{"id":"11111111-1111-1111-1111-111111111111","name":"Old","color":"blue","wide":true,"fontSize":13,"sections":[]}]"#
 let decoded = try? JSONDecoder().decode([Board].self, from: Data(old.utf8))

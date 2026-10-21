@@ -450,6 +450,24 @@ extension Array where Element: Identifiable {
 struct FocusRequest: Equatable {
     let id: UUID
     let context: String
+    /// Where the caret goes in the line; nil puts it at the end.
+    var caret: Int? = nil
+}
+
+/// Where the caret lands when ↑/↓ moves to another line: the same position as in the
+/// line it left. Over several ↑/↓ in a row it keeps the column it started from, so
+/// passing a shorter line doesn't pull it to the left.
+enum CaretColumn {
+    /// - Parameters:
+    ///   - caret: caret position in the current line.
+    ///   - length: length of the current line.
+    ///   - sticky: column remembered from the previous ↑/↓, if that move ended in this line.
+    static func target(caret: Int, length: Int, sticky: Int?) -> Int {
+        if let sticky, caret == min(sticky, length) { return sticky }
+        return caret
+    }
+
+    static func place(_ column: Int, length: Int) -> Int { min(max(column, 0), length) }
 }
 
 final class FocusCenter: ObservableObject {
@@ -534,8 +552,8 @@ final class Store: ObservableObject {
         }
     }
 
-    func requestFocus(_ id: UUID, context: String) {
-        focusRequest = FocusRequest(id: id, context: context)
+    func requestFocus(_ id: UUID, context: String, caret: Int? = nil) {
+        focusRequest = FocusRequest(id: id, context: context, caret: caret)
     }
 
     private func scheduleSave() {
@@ -981,7 +999,8 @@ struct BoardView: View {
         guard let request, request.context == context, board.lineTitle(request.id) != nil else { return }
         store.focusRequest = nil
         moveFocus($focusedLine, to: request.id)
-        placeCaretAtEnd()
+        // Key-driven moves (with a caret) place the caret themselves once the field is active.
+        if request.caret == nil { placeCaretAtEnd() }
     }
 
     private func addSection() {
@@ -1387,7 +1406,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         (NSApp.keyWindow?.firstResponder as? NSTextView)?.delegate as AnyObject?
     }
 
-    private func beginCursorMove() {
+    /// Caret position to set in the line the cursor is moving to (Int.max = end).
+    private var pendingCaret: Int?
+    /// ↑/↓ column memory: the column and the line the last vertical move ended in.
+    private var stickyColumn: Int?
+    private var stickyLine: UUID?
+
+    private func beginCursorMove(caret: Int? = nil) {
+        pendingCaret = caret
         cursorMoving = true
         moveGeneration += 1
         let generation = moveGeneration
@@ -1398,6 +1424,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     guard let self, self.moveGeneration == generation, self.cursorMoving else { return }
                     let field = self.currentField
                     if (field != nil && field !== startField) || tries >= 60 {
+                        self.placePendingCaret()
                         self.releaseHeldKeys()
                     } else {
                         check(tries + 1)
@@ -1406,6 +1433,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
         }
         check(0)
+    }
+
+    private func placePendingCaret() {
+        defer { pendingCaret = nil }
+        guard let caret = pendingCaret, let editor = NSApp.keyWindow?.firstResponder as? NSTextView else { return }
+        let location = CaretColumn.place(caret, length: (editor.string as NSString).length)
+        editor.setSelectedRange(NSRange(location: location, length: 0))
     }
 
     private func releaseHeldKeys() {
@@ -1444,19 +1478,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             store.focusedLine = nil
             store.boards[b].removeLine(line)
             if let previous {
-                beginCursorMove()
-                store.requestFocus(previous, context: "sticky")
+                beginCursorMove(caret: .max)
+                store.requestFocus(previous, context: "sticky", caret: .max)
             }
             return nil
-        case .up:
-            guard modifiers.isEmpty, let previous else { return event }
-            beginCursorMove()
-            store.requestFocus(previous, context: "sticky")
-            return nil
-        case .down:
-            guard modifiers.isEmpty, let next else { return event }
-            beginCursorMove()
-            store.requestFocus(next, context: "sticky")
+        case .up, .down:
+            guard modifiers.isEmpty, let target = key == .up ? previous : next else { return event }
+            let column = CaretColumn.target(caret: editor.selectedRange().location,
+                                            length: (editor.string as NSString).length,
+                                            sticky: stickyLine == line ? stickyColumn : nil)
+            stickyColumn = column
+            stickyLine = target
+            beginCursorMove(caret: column)
+            store.requestFocus(target, context: "sticky", caret: column)
             return nil
         case .tab:
             guard store.boards[b].task(line) != nil else { return event }
@@ -1469,8 +1503,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 return event
             }
             if moved {
-                beginCursorMove()
-                store.requestFocus(line, context: "sticky")
+                let caret = editor.selectedRange().location
+                beginCursorMove(caret: caret)
+                store.requestFocus(line, context: "sticky", caret: caret)
             }
             return nil
         }
