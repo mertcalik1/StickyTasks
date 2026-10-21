@@ -1001,16 +1001,16 @@ struct StickyView: View {
                     .font(style.font(2, weight: .bold))
                     .foregroundStyle(style.ink.opacity(0.8))
                     .focused($nameFocused)
-                Group {
-                    Button { board.wrappedValue.stickyVisible = false } label: {
-                        Image(systemName: "xmark")
-                    }
-                    .help("Hide sticker (⌘W)")
+                Button { board.wrappedValue.stickyVisible = false } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 12, weight: .semibold))
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .font(.system(size: 12))
+                .help("Hide sticker (⌘W)")
                 .foregroundStyle(style.ink.opacity(0.5))
-                .opacity(hovering ? 1 : 0)
+                .opacity(hovering ? 1 : 0.3)
             }
             .padding(.leading, 14)
             .padding(.trailing, 12)
@@ -1148,6 +1148,12 @@ final class StickyWindow: NSWindow {
     override var canBecomeMain: Bool { true }
 }
 
+/// Lets the first click on a sticker that isn't active press its buttons and checkboxes,
+/// instead of only activating the window.
+final class FirstClickHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
     static weak var shared: AppDelegate?
@@ -1179,8 +1185,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             .sink { [weak self] boards in self?.syncStickies(boards) }
     }
 
+    /// When the last open sticker is hidden, macOS sends a "reopen" as the now window-less
+    /// app is activated by that same click. Only a later reopen (a Dock click) shows all stickers.
+    private var lastHideDate = Date.distantPast
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        showAllStickers()
+        if Date().timeIntervalSince(lastHideDate) > 1.5 { showAllStickers() }
         return false
     }
 
@@ -1193,8 +1203,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func syncStickies(_ boards: [Board]) {
         let visible = Set(boards.filter { $0.stickyVisible }.map(\.id))
         for (id, window) in stickies where !visible.contains(id) {
+            lastHideDate = Date()
             stickies[id] = nil
             stickyLevels[id] = nil
+            stickyCollapsed[id] = nil
             window.close()
         }
         for (index, board) in boards.enumerated() where board.stickyVisible {
@@ -1250,6 +1262,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
             window.standardWindowButton(button)?.isHidden = true
         }
+        // The empty title bar strip would otherwise sit on top of the sticker's header and
+        // catch clicks meant for the ✕ and the name; dragging still works via the background.
+        window.standardWindowButton(.closeButton)?.superview?.superview?.isHidden = true
         window.isOpaque = false
         window.backgroundColor = .clear
         window.hasShadow = true
@@ -1259,7 +1274,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         window.minSize = NSSize(width: 220, height: 150)
         window.delegate = self
 
-        let host = NSHostingView(rootView: StickyView(boardID: board.id).environmentObject(store))
+        let host = FirstClickHostingView(rootView: StickyView(boardID: board.id).environmentObject(store))
         host.sizingOptions = []
         window.contentView = host
 
@@ -1291,8 +1306,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func windowWillClose(_ notification: Notification) {
         guard let window = notification.object as? NSWindow,
               let id = stickies.first(where: { $0.value === window })?.key else { return }
+        lastHideDate = Date()
         stickies[id] = nil
         stickyLevels[id] = nil
+        stickyCollapsed[id] = nil
         DispatchQueue.main.async {
             if let i = self.store.boards.firstIndex(where: { $0.id == id }) {
                 self.store.boards[i].stickyVisible = false

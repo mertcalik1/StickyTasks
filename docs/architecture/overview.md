@@ -17,6 +17,8 @@ All code lives in `Sources/main.swift`, split by `// MARK:` sections.
 - Level per `StickyLevel`: desktop icon level + 1 (behind normal windows, on all Spaces), `.normal`, or `.floating`.
 - Frame is remembered per board via `setFrameAutosaveName("Sticky-<board id>")`.
 - Closing a sticker window sets `stickyVisible = false` on its board.
+- The hosting view accepts the first mouse click, and the (empty) title bar container is hidden so it never covers the header controls.
+- A Dock click (reopen) shows all stickers, except within 1.5 s of hiding one: hiding the last sticker itself triggers a reopen from macOS.
 
 ## Related
 
