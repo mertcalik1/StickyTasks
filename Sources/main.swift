@@ -230,7 +230,8 @@ enum SmartSort {
         return result.isEmpty ? nil : result
     }
 
-    /// Title with every number replaced, so "Ödev 1" and "ödev 12" share "ödev #".
+    /// Letters of the title with each number replaced by "#", ignoring case, spaces and
+    /// punctuation — so "Ödev 1", "ödev 12" and "(Grup)Ödev 3" vs "(Grup) Ödev 2" pair up.
     static func baseName(_ title: String) -> String {
         var out = ""
         var inNumber = false
@@ -239,11 +240,11 @@ enum SmartSort {
                 if !inNumber { out.append("#") }
                 inNumber = true
             } else {
-                out.append(ch)
+                if ch.isLetter { out.append(ch) }
                 inNumber = false
             }
         }
-        return out.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return out
     }
 
     static func ordered<T>(_ items: [T], title: (T) -> String) -> [T] {
@@ -273,6 +274,97 @@ extension Board {
     }
 }
 
+// MARK: - Line operations (text-editor keys)
+
+extension Board {
+    /// Headings and visible tasks in reading order: the "lines" of a sticker.
+    var lineOrder: [UUID] {
+        var ids: [UUID] = []
+        func walk(_ items: [TaskItem]) {
+            for item in items where !(hideDone && item.done) {
+                ids.append(item.id)
+                walk(item.children)
+            }
+        }
+        for section in sections {
+            ids.append(section.id)
+            if !section.collapsed { walk(section.items) }
+        }
+        return ids
+    }
+
+    /// The title text of a heading or task.
+    func lineTitle(_ id: UUID) -> String? {
+        if let section = sections.first(where: { $0.id == id }) { return section.title }
+        return task(id)?.title
+    }
+
+    func task(_ id: UUID) -> TaskItem? {
+        func find(_ items: [TaskItem]) -> TaskItem? {
+            for item in items {
+                if item.id == id { return item }
+                if let found = find(item.children) { return found }
+            }
+            return nil
+        }
+        for section in sections { if let found = find(section.items) { return found } }
+        return nil
+    }
+
+    /// An empty line can go: a task without subtasks, or a heading without tasks.
+    /// A task's side note goes with it, like the rest of an emptied line.
+    func canRemoveLine(_ id: UUID) -> Bool {
+        if let section = sections.first(where: { $0.id == id }) { return section.title.isEmpty && section.items.isEmpty }
+        guard let task = task(id) else { return false }
+        return task.title.isEmpty && task.children.isEmpty
+    }
+
+    mutating func removeLine(_ id: UUID) {
+        if sections.contains(where: { $0.id == id }) { sections.remove(id: id); return }
+        func remove(from items: inout [TaskItem]) -> Bool {
+            if items.contains(where: { $0.id == id }) { items.remove(id: id); return true }
+            for i in items.indices where remove(from: &items[i].children) { return true }
+            return false
+        }
+        for i in sections.indices where remove(from: &sections[i].items) { return }
+    }
+
+    /// Tab: the task becomes the last subtask of the task above it.
+    @discardableResult
+    mutating func indentTask(_ id: UUID) -> Bool {
+        func indent(_ items: inout [TaskItem]) -> Bool {
+            if let i = items.firstIndex(where: { $0.id == id }) {
+                guard i > 0 else { return false }
+                let moved = items.remove(at: i)
+                items[i - 1].children.append(moved)
+                return true
+            }
+            for i in items.indices where indent(&items[i].children) { return true }
+            return false
+        }
+        for i in sections.indices where indent(&sections[i].items) { return true }
+        return false
+    }
+
+    /// Shift-Tab: the subtask moves out to sit right after its parent.
+    @discardableResult
+    mutating func outdentTask(_ id: UUID) -> Bool {
+        func outdent(_ items: inout [TaskItem]) -> Bool {
+            for i in items.indices {
+                if let j = items[i].children.firstIndex(where: { $0.id == id }) {
+                    let moved = items[i].children.remove(at: j)
+                    items.insert(moved, at: i + 1)
+                    return true
+                }
+                if outdent(&items[i].children) { return true }
+            }
+            return false
+        }
+        for i in sections.indices where outdent(&sections[i].items) { return true }
+        return false
+    }
+}
+
 extension Array where Element: Identifiable {
     mutating func remove(id: Element.ID) { removeAll { $0.id == id } }
 
@@ -298,6 +390,8 @@ final class Store: ObservableObject {
 
     @Published var boards: [Board] = [] { didSet { scheduleSave() } }
     @Published var focusRequest: FocusRequest?
+    /// Heading or task whose title field has the cursor.
+    var focusedLine: UUID?
 
     private var saveWork: DispatchWorkItem?
     private let fileURL: URL = {
@@ -481,32 +575,14 @@ func confirm(_ title: String, _ info: String, button: String = "Delete") -> Bool
     return alert.runModal() == .alertFirstButtonReturn
 }
 
-// MARK: - Line navigation
-
-/// Lets rows move the cursor like a text editor: every heading and visible task is a
-/// "line" in reading order, so arrows and Delete can jump to the line above or below.
-struct LineNavigator {
-    var order: [UUID] = []
-    var focus: (UUID) -> Void = { _ in }
-
-    func neighbor(of id: UUID, _ offset: Int) -> UUID? {
-        guard let i = order.firstIndex(of: id), order.indices.contains(i + offset) else { return nil }
-        return order[i + offset]
-    }
-
-    func move(from id: UUID, _ offset: Int) -> KeyPress.Result {
-        guard let target = neighbor(of: id, offset) else { return .ignored }
-        focus(target)
-        return .handled
-    }
-}
-
-private struct LineNavigatorKey: EnvironmentKey { static let defaultValue = LineNavigator() }
-
-extension EnvironmentValues {
-    var lines: LineNavigator {
-        get { self[LineNavigatorKey.self] }
-        set { self[LineNavigatorKey.self] = newValue }
+/// Tells the store which line has the cursor, so the app's key handler knows what
+/// Delete, arrows and Tab act on.
+func noteLineFocus(_ id: UUID, _ focused: Bool) {
+    let store = Store.shared
+    if focused {
+        store.focusedLine = id
+    } else if store.focusedLine == id {
+        store.focusedLine = nil
     }
 }
 
@@ -541,10 +617,6 @@ extension View {
     }
 }
 
-func isBacktab(_ press: KeyPress) -> Bool {
-    (press.key == .tab && press.modifiers.contains(.shift)) || press.key == KeyEquivalent("\u{19}")
-}
-
 // MARK: - Task rows
 
 struct TaskRow: View {
@@ -553,17 +625,10 @@ struct TaskRow: View {
     @Environment(\.hideDone) var hideDone
     @Environment(\.resort) var resort
     @Environment(\.noteStyle) var style
-    @Environment(\.lines) var lines
     @Binding var item: TaskItem
     let onDelete: () -> Void
     let onReturn: () -> Void
     let onMove: (Int) -> Void
-    /// Makes this task a subtask of the one above it (Tab).
-    let onIndent: () -> Void
-    /// Moves this task one level out (Shift-Tab); nil at the top level of a heading.
-    let onOutdent: (() -> Void)?
-    /// Inserts a task right after this one in this task's own list (used to outdent a child).
-    let insertSibling: (TaskItem) -> Void
 
     @FocusState private var titleFocused: Bool
     @State private var hovering = false
@@ -595,21 +660,9 @@ struct TaskRow: View {
                     .foregroundStyle(item.done ? ink.opacity(0.45) : ink)
                     .focused($titleFocused)
                     .onSubmit(onReturn)
-                    .onChange(of: titleFocused) { _, focused in if !focused { resort() } }
-                    .onKeyPress(.upArrow) { lines.move(from: item.id, -1) }
-                    .onKeyPress(.downArrow) { lines.move(from: item.id, 1) }
-                    .onKeyPress(.delete) { deleteIfEmpty() }
-                    .onKeyPress(phases: .down) { press in
-                        guard press.key == .tab || isBacktab(press) else { return .ignored }
-                        if isBacktab(press) {
-                            guard let onOutdent else { return .ignored }
-                            store.requestFocus(item.id, context: context)
-                            onOutdent()
-                        } else {
-                            store.requestFocus(item.id, context: context)
-                            onIndent()
-                        }
-                        return .handled
+                    .onChange(of: titleFocused) { _, focused in
+                        noteLineFocus(item.id, focused)
+                        if !focused { resort() }
                     }
 
                 Button(action: addChild) { Image(systemName: "plus.circle") }
@@ -644,14 +697,7 @@ struct TaskRow: View {
                                 item: $child,
                                 onDelete: { [id = child.id] in item.children.remove(id: id) },
                                 onReturn: { [id = child.id] in insertChild(after: id) },
-                                onMove: { [id = child.id] offset in item.children.move(id: id, by: offset) },
-                                onIndent: { [id = child.id] in item.children.indent(id: id) },
-                                onOutdent: { [id = child.id] in
-                                    guard let moved = item.children.first(where: { $0.id == id }) else { return }
-                                    item.children.remove(id: id)
-                                    insertSibling(moved)
-                                },
-                                insertSibling: { [id = child.id] new in item.children.insert(new, after: id) }
+                                onMove: { [id = child.id] offset in item.children.move(id: id, by: offset) }
                             ))
                         }
                     }
@@ -661,15 +707,6 @@ struct TaskRow: View {
         }
         .onAppear(perform: claimFocus)
         .onChange(of: store.focusRequest) { claimFocus() }
-    }
-
-    /// Backspace on an empty line removes it and continues on the line above.
-    private func deleteIfEmpty() -> KeyPress.Result {
-        guard item.title.isEmpty, item.note.isEmpty, item.children.isEmpty else { return .ignored }
-        let previous = lines.neighbor(of: item.id, -1)
-        onDelete()
-        if let previous { lines.focus(previous) }
-        return .handled
     }
 
     private func addChild() {
@@ -694,15 +731,6 @@ struct TaskRow: View {
     }
 }
 
-extension Array where Element == TaskItem {
-    /// Moves the task into the end of the previous sibling's subtasks.
-    mutating func indent(id: UUID) {
-        guard let i = firstIndex(where: { $0.id == id }), i > 0 else { return }
-        let moved = remove(at: i)
-        self[i - 1].children.append(moved)
-    }
-}
-
 // MARK: - Sections
 
 struct SectionView: View {
@@ -711,7 +739,6 @@ struct SectionView: View {
     @Environment(\.hideDone) var hideDone
     @Environment(\.resort) var resort
     @Environment(\.noteStyle) var style
-    @Environment(\.lines) var lines
     @Binding var section: TaskSection
     let onDelete: () -> Void
     let onMove: (Int) -> Void
@@ -743,10 +770,10 @@ struct SectionView: View {
                     .foregroundStyle(ink)
                     .focused($titleFocused)
                     .onSubmit { addTask(atTop: true) }
-                    .onChange(of: titleFocused) { _, focused in if !focused { resort() } }
-                    .onKeyPress(.upArrow) { lines.move(from: section.id, -1) }
-                    .onKeyPress(.downArrow) { lines.move(from: section.id, 1) }
-                    .onKeyPress(.delete) { deleteIfEmpty() }
+                    .onChange(of: titleFocused) { _, focused in
+                        noteLineFocus(section.id, focused)
+                        if !focused { resort() }
+                    }
 
                 Group {
                     Button { addTask(atTop: false) } label: { Image(systemName: "plus") }
@@ -782,10 +809,7 @@ struct SectionView: View {
                                 item: $item,
                                 onDelete: { [id = item.id] in section.items.remove(id: id) },
                                 onReturn: { [id = item.id] in insertTask(after: id) },
-                                onMove: { [id = item.id] offset in section.items.move(id: id, by: offset) },
-                                onIndent: { [id = item.id] in section.items.indent(id: id) },
-                                onOutdent: nil,
-                                insertSibling: { [id = item.id] new in section.items.insert(new, after: id) }
+                                onMove: { [id = item.id] offset in section.items.move(id: id, by: offset) }
                             )
                         }
                     }
@@ -795,15 +819,6 @@ struct SectionView: View {
         }
         .onAppear(perform: claimFocus)
         .onChange(of: store.focusRequest) { claimFocus() }
-    }
-
-    /// Backspace in an empty heading with no tasks removes it, like deleting an empty line.
-    private func deleteIfEmpty() -> KeyPress.Result {
-        guard section.title.isEmpty, section.items.isEmpty else { return .ignored }
-        let previous = lines.neighbor(of: section.id, -1)
-        onDelete()
-        if let previous { lines.focus(previous) }
-        return .handled
     }
 
     private func addTask(atTop: Bool) {
@@ -875,25 +890,6 @@ struct BoardView: View {
         .environment(\.hideDone, board.hideDone)
         .environment(\.resort, { if board.smartSort { board.applySmartSort() } })
         .environment(\.noteStyle, board.style)
-        .environment(\.lines, LineNavigator(order: lineOrder) { id in
-            store.requestFocus(id, context: context)
-        })
-    }
-
-    /// Headings and visible tasks in reading order.
-    private var lineOrder: [UUID] {
-        var ids: [UUID] = []
-        func walk(_ items: [TaskItem]) {
-            for item in items where !(board.hideDone && item.done) {
-                ids.append(item.id)
-                walk(item.children)
-            }
-        }
-        for section in board.sections {
-            ids.append(section.id)
-            if !section.collapsed { walk(section.items) }
-        }
-        return ids
     }
 
     private func addSection() {
@@ -1089,6 +1085,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         AppDelegate.shared = self
         buildMainMenu()
         setupStatusItem()
+        installEditorKeys()
+        for i in store.boards.indices where store.boards[i].smartSort {
+            store.boards[i].applySmartSort()
+        }
         if store.boards.isEmpty {
             store.addBoard()
         } else if !store.boards.contains(where: { $0.stickyVisible }) {
@@ -1200,6 +1200,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         NSApp.activate(ignoringOtherApps: true)
         DispatchQueue.main.async {
             self.stickies.values.forEach { $0.orderFront(nil) }
+        }
+    }
+
+    // MARK: Text-editor keys
+
+    private var keyMonitor: Any?
+
+    /// AppKit text fields swallow Backspace, arrows and Tab before SwiftUI sees them,
+    /// so these are handled here, ahead of the field, for the line that has the cursor.
+    private func installEditorKeys() {
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            MainActor.assumeIsolated { self?.handleEditorKey(event) ?? event }
+        }
+    }
+
+    private enum Key: UInt16 {
+        case tab = 48, backspace = 51, down = 125, up = 126
+    }
+
+    private func handleEditorKey(_ event: NSEvent) -> NSEvent? {
+        guard let key = Key(rawValue: event.keyCode),
+              let line = store.focusedLine,
+              let editor = NSApp.keyWindow?.firstResponder as? NSTextView,
+              let b = store.boards.firstIndex(where: { $0.lineOrder.contains(line) }),
+              editor.string == store.boards[b].lineTitle(line)   // cursor is in this line's title
+        else { return event }
+
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        let order = store.boards[b].lineOrder
+        guard let position = order.firstIndex(of: line) else { return event }
+        let previous = position > 0 ? order[position - 1] : nil
+        let next = position + 1 < order.count ? order[position + 1] : nil
+
+        switch key {
+        case .backspace:
+            guard modifiers.isEmpty, editor.string.isEmpty, store.boards[b].canRemoveLine(line) else { return event }
+            store.focusedLine = nil
+            store.boards[b].removeLine(line)
+            if let previous { store.requestFocus(previous, context: "sticky") }
+            return nil
+        case .up:
+            guard modifiers.isEmpty, let previous else { return event }
+            store.requestFocus(previous, context: "sticky")
+            return nil
+        case .down:
+            guard modifiers.isEmpty, let next else { return event }
+            store.requestFocus(next, context: "sticky")
+            return nil
+        case .tab:
+            guard store.boards[b].task(line) != nil else { return event }
+            if modifiers == .shift {
+                store.boards[b].outdentTask(line)
+            } else if modifiers.isEmpty {
+                store.boards[b].indentTask(line)
+            } else {
+                return event
+            }
+            store.requestFocus(line, context: "sticky")
+            return nil
         }
     }
 
