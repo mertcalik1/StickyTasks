@@ -750,12 +750,22 @@ struct TaskRow: View {
                     .foregroundStyle(ink.opacity(0.45))
                     .opacity(hovering && style.checkboxes ? 1 : 0)
 
-                TextField(hovering ? "note" : "", text: $item.note)
-                    .textFieldStyle(.plain)
+                // The note hugs the right edge and widens to the left as it gets longer,
+                // instead of running off the sticker's right side.
+                Text(item.note.isEmpty ? " " : item.note + "  ")
                     .font(style.font(-1))
-                    .foregroundStyle(ink.opacity(0.6))
-                    .multilineTextAlignment(.trailing)
-                    .frame(width: style.size * 6.5)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .hidden()
+                    .frame(minWidth: style.size * 6.5, maxWidth: style.size * 20, alignment: .trailing)
+                    .overlay {
+                        TextField(hovering ? "note" : "", text: $item.note)
+                            .textFieldStyle(.plain)
+                            .font(style.font(-1))
+                            .foregroundStyle(ink.opacity(0.6))
+                            .multilineTextAlignment(.trailing)
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
             }
             .contentShape(Rectangle())
             .onHover { hovering = $0 }
