@@ -454,6 +454,22 @@ struct FocusRequest: Equatable {
     var caret: Int? = nil
 }
 
+/// Layout rules that keep a sticker readable when it's made small.
+enum StickerLayout {
+    /// Width the side note may take in a task row, so the task text keeps at least five
+    /// characters' room even in a narrow sticker. The note shrinks first.
+    static func noteWidth(rowWidth: Double, fontSize: Double, checkboxes: Bool) -> (min: Double, max: Double) {
+        let fixed = (checkboxes ? fontSize + 3 : 0) + 16 + 6 * 3 // checkbox, + button, gaps
+        let room = max(0, rowWidth - fixed - fontSize * 5)
+        return (min(fontSize * 6.5, room), min(fontSize * 20, room))
+    }
+
+    /// Dragging a collapsed sticker taller than its title bar opens it again.
+    static func expandsOnResize(height: Double, collapsedHeight: Double) -> Bool {
+        height > collapsedHeight + 20
+    }
+}
+
 /// Key auto-repeat: macOS sends ~30 repeats a second while a key is held. If moving to the
 /// next line takes longer than that, repeats pile up in the system's event queue and keep
 /// arriving after the key is released. A repeat that waited longer than one repeat interval
@@ -663,6 +679,7 @@ enum Sample {
 private struct EditContextKey: EnvironmentKey { static let defaultValue = "main" }
 private struct HideDoneKey: EnvironmentKey { static let defaultValue = false }
 private struct NoteStyleKey: EnvironmentKey { static let defaultValue = NoteStyle() }
+private struct ContentWidthKey: EnvironmentKey { static let defaultValue = 10_000.0 }
 
 extension EnvironmentValues {
     var editContext: String {
@@ -672,6 +689,11 @@ extension EnvironmentValues {
     var hideDone: Bool {
         get { self[HideDoneKey.self] }
         set { self[HideDoneKey.self] = newValue }
+    }
+    /// Width of a sticker's text area, for fitting rows into narrow stickers.
+    var contentWidth: Double {
+        get { self[ContentWidthKey.self] }
+        set { self[ContentWidthKey.self] = newValue }
     }
     var noteStyle: NoteStyle {
         get { self[NoteStyleKey.self] }
@@ -734,7 +756,10 @@ extension View {
 struct TaskRow: View {
     @Environment(\.hideDone) var hideDone
     @Environment(\.noteStyle) var style
+    @Environment(\.contentWidth) var contentWidth
     @Binding var item: TaskItem
+    /// 0 for a heading's tasks, 1 for their subtasks, ...
+    var depth = 0
     /// The sticker's one focus tracker: which line has the cursor.
     var focus: FocusState<UUID?>.Binding
     let onDelete: () -> Void
@@ -785,7 +810,7 @@ struct TaskRow: View {
                     .lineLimit(1)
                     .fixedSize()
                     .hidden()
-                    .frame(minWidth: style.size * 6.5, maxWidth: style.size * 20, alignment: .trailing)
+                    .frame(minWidth: noteWidth.min, maxWidth: noteWidth.max, alignment: .trailing)
                     .overlay {
                         TextField(hovering ? "note" : "", text: $item.note)
                             .textFieldStyle(.plain)
@@ -811,6 +836,7 @@ struct TaskRow: View {
                         if !(hideDone && child.done) {
                             AnyView(TaskRow(
                                 item: $child,
+                                depth: depth + 1,
                                 focus: focus,
                                 onDelete: { [id = child.id] in item.children.remove(id: id) },
                                 onReturn: { [id = child.id] in insertChild(after: id) },
@@ -822,6 +848,11 @@ struct TaskRow: View {
                 .padding(.leading, style.size + 8)
             }
         }
+    }
+
+    private var noteWidth: (min: Double, max: Double) {
+        let rowWidth = contentWidth - 18 - Double(depth) * (style.size + 8)
+        return StickerLayout.noteWidth(rowWidth: rowWidth, fontSize: style.size, checkboxes: style.checkboxes)
     }
 
     private func addChild() {
@@ -960,6 +991,7 @@ struct BoardView: View {
     @FocusState private var focusedLine: UUID?
 
     var body: some View {
+        GeometryReader { geometry in
         ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: board.fontSize * 0.9) {
@@ -987,6 +1019,8 @@ struct BoardView: View {
         .onChange(of: focusedLine) { _, line in
             if let line { proxy.scrollTo(line) }
         }
+        }
+        .environment(\.contentWidth, geometry.size.width - 28)
         }
         .environment(\.hideDone, board.hideDone)
         .environment(\.noteStyle, board.style)
@@ -1552,6 +1586,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if let key = NSApp.keyWindow, let id = stickies.first(where: { $0.value === key })?.key { return id }
         if let id = lastActiveBoardID, store.boards.contains(where: { $0.id == id && $0.stickyVisible }) { return id }
         return store.boards.first { $0.stickyVisible }?.id
+    }
+
+    func windowDidEndLiveResize(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow,
+              let id = stickies.first(where: { $0.value === window })?.key,
+              let i = store.boards.firstIndex(where: { $0.id == id }),
+              store.boards[i].collapsedSticker,
+              StickerLayout.expandsOnResize(height: window.frame.height, collapsedHeight: collapsedHeight)
+        else { return }
+        // The window already has the size the user dragged it to; just show the contents again.
+        stickyCollapsed[id] = false
+        window.minSize = NSSize(width: 220, height: 150)
+        store.boards[i].collapsedSticker = false
     }
 
     func windowDidBecomeKey(_ notification: Notification) {

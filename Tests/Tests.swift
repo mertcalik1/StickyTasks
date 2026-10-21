@@ -112,6 +112,17 @@ for n in 0..<30 {
 check("cursor stops right after the key is released (last move by 1.0 s)", lastMove <= 1.0)
 check("still moves several lines while held", moves >= 5)
 
+print("Small stickers")
+let narrow = StickerLayout.noteWidth(rowWidth: 180, fontSize: 13, checkboxes: true)
+check("narrow sticker: task text keeps room for 5 characters", 180 - (13 + 3 + 16 + 18) - narrow.max >= 13 * 5 - 0.001)
+check("narrow sticker: note shrinks below its usual width", narrow.min < 13 * 6.5)
+let tiny = StickerLayout.noteWidth(rowWidth: 60, fontSize: 13, checkboxes: true)
+check("very narrow sticker: note gives up all its space", tiny.min == 0 && tiny.max == 0)
+let wide = StickerLayout.noteWidth(rowWidth: 400, fontSize: 13, checkboxes: true)
+check("wide sticker: note keeps its usual column and room to grow", wide.min == 13 * 6.5 && wide.max == 13 * 20)
+check("dragging a collapsed sticker taller opens it", StickerLayout.expandsOnResize(height: 300, collapsedHeight: 40))
+check("a tiny drag keeps it collapsed", !StickerLayout.expandsOnResize(height: 50, collapsedHeight: 40))
+
 print("Saved data compatibility")
 let old = #"[{"id":"11111111-1111-1111-1111-111111111111","name":"Old","color":"blue","wide":true,"fontSize":13,"sections":[]}]"#
 let decoded = try? JSONDecoder().decode([Board].self, from: Data(old.utf8))
