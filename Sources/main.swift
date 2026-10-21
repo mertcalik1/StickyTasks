@@ -922,6 +922,7 @@ struct BoardView: View {
     @FocusState private var focusedLine: UUID?
 
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: board.fontSize * 0.9) {
                 ForEach($board.sections) { $section in
@@ -943,6 +944,11 @@ struct BoardView: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        // Keep the line with the cursor in view, e.g. when Return adds lines past the bottom.
+        .onChange(of: focusedLine) { _, line in
+            if let line { proxy.scrollTo(line) }
+        }
         }
         .environment(\.hideDone, board.hideDone)
         .environment(\.noteStyle, board.style)
@@ -993,6 +999,17 @@ struct StickyView: View {
                     .font(style.font(2, weight: .bold))
                     .foregroundStyle(style.ink.opacity(0.8))
                     .focused($nameFocused)
+                let collapsed = board.wrappedValue.collapsedSticker
+                Button { board.wrappedValue.collapsedSticker.toggle() } label: {
+                    Image(systemName: collapsed ? "chevron.down" : "chevron.up")
+                        .font(.system(size: 12, weight: .semibold))
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(collapsed ? "Expand sticker (⌘M)" : "Collapse to title (⌘M)")
+                .foregroundStyle(style.ink.opacity(0.5))
+                .opacity(hovering ? 1 : 0.3)
                 Button { board.wrappedValue.stickyVisible = false } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 12, weight: .semibold))
@@ -1344,10 +1361,55 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private enum Key: UInt16 {
-        case tab = 48, backspace = 51, down = 125, up = 126
+        case returnKey = 36, tab = 48, backspace = 51, enter = 76, down = 125, up = 126
+    }
+
+    // MARK: Holding keys while the cursor moves
+
+    /// After Return / Delete / arrows / Tab the next line's field needs one screen update to
+    /// take the cursor. Keys typed in that moment would land in the old line, so they are
+    /// held and replayed, in order, once the new field has the cursor.
+    private var cursorMoving = false
+    private var heldKeys: [NSEvent] = []
+    private var moveGeneration = 0
+
+    private var currentField: AnyObject? {
+        (NSApp.keyWindow?.firstResponder as? NSTextView)?.delegate as AnyObject?
+    }
+
+    private func beginCursorMove() {
+        cursorMoving = true
+        moveGeneration += 1
+        let generation = moveGeneration
+        let startField = currentField
+        func check(_ tries: Int) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.005) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, self.moveGeneration == generation, self.cursorMoving else { return }
+                    let field = self.currentField
+                    if (field != nil && field !== startField) || tries >= 60 {
+                        self.releaseHeldKeys()
+                    } else {
+                        check(tries + 1)
+                    }
+                }
+            }
+        }
+        check(0)
+    }
+
+    private func releaseHeldKeys() {
+        cursorMoving = false
+        let keys = heldKeys
+        heldKeys.removeAll()
+        for key in keys { NSApp.postEvent(key, atStart: false) }
     }
 
     private func handleEditorKey(_ event: NSEvent) -> NSEvent? {
+        if cursorMoving, NSApp.keyWindow.map({ w in stickies.values.contains { $0 === w } }) == true {
+            heldKeys.append(event)
+            return nil
+        }
         guard let key = Key(rawValue: event.keyCode),
               let line = store.focusedLine,
               let editor = NSApp.keyWindow?.firstResponder as? NSTextView,
@@ -1362,30 +1424,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let next = position + 1 < order.count ? order[position + 1] : nil
 
         switch key {
+        case .returnKey, .enter:
+            // The field's own Return handler adds the line; just hold what's typed next.
+            guard modifiers.isEmpty else { return event }
+            beginCursorMove()
+            return event
         case .backspace:
             guard modifiers.isEmpty, editor.string.isEmpty, store.boards[b].canRemoveLine(line) else { return event }
             store.focusedLine = nil
             store.boards[b].removeLine(line)
-            if let previous { store.requestFocus(previous, context: "sticky") }
+            if let previous {
+                beginCursorMove()
+                store.requestFocus(previous, context: "sticky")
+            }
             return nil
         case .up:
             guard modifiers.isEmpty, let previous else { return event }
+            beginCursorMove()
             store.requestFocus(previous, context: "sticky")
             return nil
         case .down:
             guard modifiers.isEmpty, let next else { return event }
+            beginCursorMove()
             store.requestFocus(next, context: "sticky")
             return nil
         case .tab:
             guard store.boards[b].task(line) != nil else { return event }
+            let moved: Bool
             if modifiers == .shift {
-                store.boards[b].outdentTask(line)
+                moved = store.boards[b].outdentTask(line)
             } else if modifiers.isEmpty {
-                store.boards[b].indentTask(line)
+                moved = store.boards[b].indentTask(line)
             } else {
                 return event
             }
-            store.requestFocus(line, context: "sticky")
+            if moved {
+                beginCursorMove()
+                store.requestFocus(line, context: "sticky")
+            }
             return nil
         }
     }
