@@ -452,11 +452,21 @@ struct FocusRequest: Equatable {
     let context: String
 }
 
+final class FocusCenter: ObservableObject {
+    static let shared = FocusCenter()
+    @Published var request: FocusRequest?
+}
+
 final class Store: ObservableObject {
     static let shared = Store()
 
     @Published var boards: [Board] = [] { didSet { scheduleSave() } }
-    @Published var focusRequest: FocusRequest?
+    /// Pending "put the cursor here" request; kept in its own object so views that only
+    /// care about focus don't redraw on every keystroke.
+    var focusRequest: FocusRequest? {
+        get { FocusCenter.shared.request }
+        set { FocusCenter.shared.request = newValue }
+    }
     /// Heading or task whose title field has the cursor.
     var focusedLine: UUID?
 
@@ -624,18 +634,12 @@ enum Sample {
 
 private struct EditContextKey: EnvironmentKey { static let defaultValue = "main" }
 private struct HideDoneKey: EnvironmentKey { static let defaultValue = false }
-private struct ResortKey: EnvironmentKey { static let defaultValue: () -> Void = {} }
 private struct NoteStyleKey: EnvironmentKey { static let defaultValue = NoteStyle() }
 
 extension EnvironmentValues {
     var editContext: String {
         get { self[EditContextKey.self] }
         set { self[EditContextKey.self] = newValue }
-    }
-    /// Re-applies smart sort after a title edit finishes (no-op when it is off).
-    var resort: () -> Void {
-        get { self[ResortKey.self] }
-        set { self[ResortKey.self] = newValue }
     }
     var hideDone: Bool {
         get { self[HideDoneKey.self] }
@@ -657,14 +661,12 @@ func confirm(_ title: String, _ info: String, button: String = "Delete") -> Bool
     return alert.runModal() == .alertFirstButtonReturn
 }
 
-/// Tells the store which line has the cursor, so the app's key handler knows what
-/// Delete, arrows and Tab act on.
-func noteLineFocus(_ id: UUID, _ focused: Bool) {
-    let store = Store.shared
-    if focused {
-        store.focusedLine = id
-    } else if store.focusedLine == id {
-        store.focusedLine = nil
+/// Puts the cursor in a line. Set right away so a line created in the same update is
+/// focused as it appears; checked once more on the next turn in case it wasn't laid out yet.
+func moveFocus(_ focus: FocusState<UUID?>.Binding, to id: UUID) {
+    focus.wrappedValue = id
+    DispatchQueue.main.async {
+        if focus.wrappedValue != id { focus.wrappedValue = id }
     }
 }
 
@@ -702,17 +704,15 @@ extension View {
 // MARK: - Task rows
 
 struct TaskRow: View {
-    @EnvironmentObject var store: Store
-    @Environment(\.editContext) var context
     @Environment(\.hideDone) var hideDone
-    @Environment(\.resort) var resort
     @Environment(\.noteStyle) var style
     @Binding var item: TaskItem
+    /// The sticker's one focus tracker: which line has the cursor.
+    var focus: FocusState<UUID?>.Binding
     let onDelete: () -> Void
     let onReturn: () -> Void
     let onMove: (Int) -> Void
 
-    @FocusState private var titleFocused: Bool
     @State private var hovering = false
 
     var body: some View {
@@ -739,12 +739,8 @@ struct TaskRow: View {
                            strikethrough: done || style.strikethrough ? ink.opacity(0.45) : nil)
                     .foregroundStyle(style.textColor(dimmed: done))
                     .outlined(style.outline, ink)
-                    .focused($titleFocused)
+                    .focused(focus, equals: item.id)
                     .onSubmit(onReturn)
-                    .onChange(of: titleFocused) { _, focused in
-                        noteLineFocus(item.id, focused)
-                        if !focused { resort() }
-                    }
 
                 Button(action: addChild) { Image(systemName: "plus.circle") }
                     .help("Add subtask (or press Tab in the line below)")
@@ -777,6 +773,7 @@ struct TaskRow: View {
                         if !(hideDone && child.done) {
                             AnyView(TaskRow(
                                 item: $child,
+                                focus: focus,
                                 onDelete: { [id = child.id] in item.children.remove(id: id) },
                                 onReturn: { [id = child.id] in insertChild(after: id) },
                                 onMove: { [id = child.id] offset in item.children.move(id: id, by: offset) }
@@ -787,45 +784,31 @@ struct TaskRow: View {
                 .padding(.leading, style.size + 8)
             }
         }
-        .onAppear(perform: claimFocus)
-        .onChange(of: store.focusRequest) { claimFocus() }
     }
 
     private func addChild() {
         let new = TaskItem()
         item.children.append(new)
-        store.requestFocus(new.id, context: context)
+        moveFocus(focus, to: new.id)
     }
 
     private func insertChild(after id: UUID) {
         let new = TaskItem()
         item.children.insert(new, after: id)
-        store.requestFocus(new.id, context: context)
-    }
-
-    private func claimFocus() {
-        guard let request = store.focusRequest, request.id == item.id, request.context == context else { return }
-        store.focusRequest = nil
-        DispatchQueue.main.async {
-            titleFocused = true
-            placeCaretAtEnd()
-        }
+        moveFocus(focus, to: new.id)
     }
 }
 
 // MARK: - Sections
 
 struct SectionView: View {
-    @EnvironmentObject var store: Store
-    @Environment(\.editContext) var context
     @Environment(\.hideDone) var hideDone
-    @Environment(\.resort) var resort
     @Environment(\.noteStyle) var style
     @Binding var section: TaskSection
+    var focus: FocusState<UUID?>.Binding
     let onDelete: () -> Void
     let onMove: (Int) -> Void
 
-    @FocusState private var titleFocused: Bool
     @State private var hovering = false
 
     var body: some View {
@@ -852,12 +835,8 @@ struct SectionView: View {
                            strikethrough: style.strikethrough ? ink.opacity(0.45) : nil)
                     .foregroundStyle(style.textColor())
                     .outlined(style.outline, ink)
-                    .focused($titleFocused)
+                    .focused(focus, equals: section.id)
                     .onSubmit { addTask(atTop: true) }
-                    .onChange(of: titleFocused) { _, focused in
-                        noteLineFocus(section.id, focused)
-                        if !focused { resort() }
-                    }
 
                 Group {
                     Button { addTask(atTop: false) } label: { Image(systemName: "plus") }
@@ -891,6 +870,7 @@ struct SectionView: View {
                         if !(hideDone && item.done) {
                             TaskRow(
                                 item: $item,
+                                focus: focus,
                                 onDelete: { [id = item.id] in section.items.remove(id: id) },
                                 onReturn: { [id = item.id] in insertTask(after: id) },
                                 onMove: { [id = item.id] offset in section.items.move(id: id, by: offset) }
@@ -901,21 +881,19 @@ struct SectionView: View {
                 .padding(.leading, 18)
             }
         }
-        .onAppear(perform: claimFocus)
-        .onChange(of: store.focusRequest) { claimFocus() }
     }
 
     private func addTask(atTop: Bool) {
         let new = TaskItem()
         if atTop { section.items.insert(new, at: 0) } else { section.items.append(new) }
         section.collapsed = false
-        store.requestFocus(new.id, context: context)
+        moveFocus(focus, to: new.id)
     }
 
     private func insertTask(after id: UUID) {
         let new = TaskItem()
         section.items.insert(new, after: id)
-        store.requestFocus(new.id, context: context)
+        moveFocus(focus, to: new.id)
     }
 
     private func removeDone() {
@@ -932,22 +910,16 @@ struct SectionView: View {
         }
     }
 
-    private func claimFocus() {
-        guard let request = store.focusRequest, request.id == section.id, request.context == context else { return }
-        store.focusRequest = nil
-        DispatchQueue.main.async {
-            titleFocused = true
-            placeCaretAtEnd()
-        }
-    }
 }
 
 // MARK: - Board
 
 struct BoardView: View {
-    @EnvironmentObject var store: Store
+    @ObservedObject private var focusCenter = FocusCenter.shared
+    private var store: Store { Store.shared }
     @Environment(\.editContext) var context
     @Binding var board: Board
+    @FocusState private var focusedLine: UUID?
 
     var body: some View {
         ScrollView {
@@ -955,6 +927,7 @@ struct BoardView: View {
                 ForEach($board.sections) { $section in
                     SectionView(
                         section: $section,
+                        focus: $focusedLine,
                         onDelete: { [id = section.id] in board.sections.remove(id: id) },
                         onMove: { [id = section.id] offset in board.sections.move(id: id, by: offset) }
                     )
@@ -972,14 +945,33 @@ struct BoardView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .environment(\.hideDone, board.hideDone)
-        .environment(\.resort, { if board.smartSort { board.applySmartSort() } })
         .environment(\.noteStyle, board.style)
+        .onChange(of: focusedLine) { old, new in
+            // Tell the key handler which line has the cursor.
+            if let new {
+                store.focusedLine = new
+            } else if store.focusedLine == old {
+                store.focusedLine = nil
+            }
+            // Smart Sort runs when the cursor leaves a line, never while typing in it.
+            if old != nil, board.smartSort { board.applySmartSort() }
+        }
+        .onChange(of: focusCenter.request) { _, request in claim(request) }
+        .onAppear { claim(focusCenter.request) }
+    }
+
+    /// Focus asked for from outside the views (menu commands, Delete / arrow / Tab keys).
+    private func claim(_ request: FocusRequest?) {
+        guard let request, request.context == context, board.lineTitle(request.id) != nil else { return }
+        store.focusRequest = nil
+        moveFocus($focusedLine, to: request.id)
+        placeCaretAtEnd()
     }
 
     private func addSection() {
         let new = TaskSection()
         board.sections.append(new)
-        store.requestFocus(new.id, context: context)
+        moveFocus($focusedLine, to: new.id)
     }
 }
 
@@ -1020,7 +1012,7 @@ struct StickyView: View {
             if board.wrappedValue.collapsedSticker {
                 Spacer(minLength: 0)
             } else {
-                BoardView(board: board)
+                BoardHost(board: board.wrappedValue, binding: board).equatable()
             }
         }
         .background(board.wrappedValue.background.opacity(board.wrappedValue.opacity))
@@ -1036,6 +1028,17 @@ struct StickyView: View {
         store.focusRequest = nil
         DispatchQueue.main.async { nameFocused = true }
     }
+}
+
+/// Redraws a sticker's lines only when that sticker's own board changed, so typing in one
+/// sticker doesn't re-render all the others.
+struct BoardHost: View, Equatable {
+    let board: Board
+    let binding: Binding<Board>
+
+    static func == (lhs: BoardHost, rhs: BoardHost) -> Bool { lhs.board == rhs.board }
+
+    var body: some View { BoardView(board: binding) }
 }
 
 // MARK: - Text export / import
@@ -1211,7 +1214,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         for (index, board) in boards.enumerated() where board.stickyVisible {
             let window = stickies[board.id] ?? makeSticky(for: board, index: index)
-            window.title = board.name.isEmpty ? "Untitled" : board.name
+            let title = board.name.isEmpty ? "Untitled" : board.name
+            if window.title != title { window.title = title }
             if stickyLevels[board.id] != board.level {
                 apply(board.level, to: window)
                 stickyLevels[board.id] = board.level

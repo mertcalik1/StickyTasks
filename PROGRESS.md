@@ -14,12 +14,13 @@
 ## Active Follow-ups
 
 - No automated tests yet.
-- Keyboard editing (Delete, arrows, Tab) is unit-tested at the model level but not yet checked live by an agent; background automation cannot send those keys.
+- Tab / Shift-Tab is unit-tested at the model level but not yet checked live.
 - No app icon yet (`build.sh` copies `AppIcon.icns` if one is added).
 - Optional: a read-only WidgetKit widget would need an Xcode project and signing (see [[decisions/0002-native-sticker-windows]]).
 
 ## Recent Changelog
 
+- 2026-10-21: **Smoother typing.** Each sticker now has one `FocusState` (`BoardView.focusedLine`) instead of one per row; Return focuses the new line directly. Rows no longer observe the whole `Store`; focus requests live in `FocusCenter`. `BoardHost` (Equatable) skips redrawing stickers whose board didn't change, so typing in one sticker no longer re-renders the others. Verified live: Return, Delete on an empty line, ↑, and Smart Sort on leaving a line.
 - 2026-10-21: **Fix: last sticker could not be closed.** Hiding the last open sticker made macOS send a reopen (window-less app activated by the same click), and the reopen handler showed every sticker again. Reopens within 1.5 s of a hide are now ignored; a later Dock click still shows all. Stickers also accept the first click when inactive (`FirstClickHostingView`), the empty title-bar strip no longer covers the header, and the ✕ is larger and always faintly visible.
 - 2026-10-21: **Stickies menu parity.** Font: Show Fonts (⌘T, any installed font via the Fonts panel), Bold/Italic/Underline/Strikethrough/Outline, Bigger/Smaller stepping through a Size list shown as "pt — %" (8–64 pt, 13 pt = 100%), Kern (Default/None/Tighten/Loosen, replaces Wide Spacing), Text Color, Show Colors (⇧⌘C), Copy/Paste Style (⌥⌘C/⌥⌘V). Color: Stickies order with ⌘1–⌘7 and color chips. Window: Collapse/Expand (⌘M), Minimize, Zoom (⇧⌘M), Fill, Center, Move & Resize halves/quarters, Float on Top (⌥⌘F), Translucent (⌥⌘T), Use as Default, Arrange By Color/Name/Date Created, Bring All to Front. Copy as Text / New Sticker from Clipboard moved to ⇧⌥⌘C / ⇧⌥⌘V. Not ported: Ligatures, Baseline, Full Screen Tile (stickers share one style per sticker, so per-selection text effects don't apply).
 - 2026-10-21: **Size controls moved to the Font menu.** Removed the smaller/bigger buttons from the sticker header (only the hide ✕ remains on hover). Font menu has Bigger (⌘+), Smaller (⌘−) and a Size submenu (10–24 pt).
