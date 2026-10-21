@@ -118,12 +118,22 @@ struct Board: Identifiable, Codable, Equatable {
     /// Hex text color; black when nil.
     var textColor: String?
     var fontStyle: FontStyle = .system
+    /// Font picked in the Fonts panel (PostScript name); overrides `fontStyle` when set.
+    var customFontName: String?
     var italic = false
     var bold = false
     var underline = false
-    /// Wider letter spacing.
+    var strikethrough = false
+    var outline = false
+    /// Letter spacing in points (Font ▸ Kern).
+    var kern = 0.0
+    /// Old "Wide Spacing" flag; only read to migrate into `kern`.
     var wide = false
     var showCheckboxes = true
+    /// Window ▸ Collapse: only the title bar shows.
+    var collapsedSticker = false
+    var expandedHeight: Double?
+    var createdAt = Date()
     var opacity = 0.95
     var fontSize = 13.0
     var hideDone = false
@@ -135,28 +145,76 @@ struct Board: Identifiable, Codable, Equatable {
     var background: Color { customColor.flatMap(Color.init(hex:)) ?? color.color }
 
     var style: NoteStyle {
-        NoteStyle(fontStyle: fontStyle, size: fontSize, italic: italic, bold: bold,
-                  underline: underline, wide: wide, checkboxes: showCheckboxes,
-                  ink: textColor.flatMap(Color.init(hex:)) ?? .black)
+        NoteStyle(fontStyle: fontStyle, customFontName: customFontName, size: fontSize,
+                  italic: italic, bold: bold, underline: underline, strikethrough: strikethrough,
+                  outline: outline, kern: kern, checkboxes: showCheckboxes,
+                  ink: textColor.flatMap(Color.init(hex:)) ?? .black, paper: background)
+    }
+
+    /// Copies everything about how a sticker looks (not its name or tasks).
+    mutating func copyAppearance(from other: Board) {
+        color = other.color
+        customColor = other.customColor
+        textColor = other.textColor
+        fontStyle = other.fontStyle
+        customFontName = other.customFontName
+        italic = other.italic
+        bold = other.bold
+        underline = other.underline
+        strikethrough = other.strikethrough
+        outline = other.outline
+        kern = other.kern
+        showCheckboxes = other.showCheckboxes
+        opacity = other.opacity
+        fontSize = other.fontSize
+        level = other.level
     }
 }
 
 /// Everything the task views need to draw text in a board's chosen look.
 struct NoteStyle {
     var fontStyle: FontStyle = .system
+    var customFontName: String?
     var size = 13.0
     var italic = false
     var bold = false
     var underline = false
-    var wide = false
+    var strikethrough = false
+    var outline = false
+    var kern = 0.0
     var checkboxes = true
     var ink: Color = .black
+    var paper: Color = .white
 
-    /// Extra letter spacing when "Wide" is on.
-    var tracking: Double { wide ? size * 0.12 : 0 }
+    var tracking: Double { kern }
 
     func font(_ delta: Double = 0, weight: Font.Weight = .regular) -> Font {
-        fontStyle.font(size: size + delta, weight: bold ? weight.bolder : weight, italic: italic)
+        let w = bold ? weight.bolder : weight
+        if let customFontName {
+            let base = Font.custom(customFontName, size: size + delta).weight(w)
+            return italic ? base.italic() : base
+        }
+        return fontStyle.font(size: size + delta, weight: w, italic: italic)
+    }
+
+    /// Text color, or the paper color when the letters are drawn as outlines.
+    func textColor(dimmed: Bool = false) -> Color {
+        outline ? paper : (dimmed ? ink.opacity(0.45) : ink)
+    }
+}
+
+extension View {
+    /// Font ▸ Outline: hollow letters, drawn as paper-colored text with a thin ink edge.
+    @ViewBuilder
+    func outlined(_ on: Bool, _ ink: Color) -> some View {
+        if on {
+            shadow(color: ink, radius: 0, x: 0.7, y: 0)
+                .shadow(color: ink, radius: 0, x: -0.7, y: 0)
+                .shadow(color: ink, radius: 0, x: 0, y: 0.7)
+                .shadow(color: ink, radius: 0, x: 0, y: -0.7)
+        } else {
+            self
+        }
     }
 }
 
@@ -198,12 +256,21 @@ extension Board {
         textColor = try c.decodeIfPresent(String.self, forKey: .textColor)
         fontStyle = (try? c.decodeIfPresent(FontStyle.self, forKey: .fontStyle)) ?? d.fontStyle
         italic = try c.decodeIfPresent(Bool.self, forKey: .italic) ?? d.italic
+        customFontName = try c.decodeIfPresent(String.self, forKey: .customFontName)
+        strikethrough = try c.decodeIfPresent(Bool.self, forKey: .strikethrough) ?? d.strikethrough
+        outline = try c.decodeIfPresent(Bool.self, forKey: .outline) ?? d.outline
+        kern = try c.decodeIfPresent(Double.self, forKey: .kern) ?? d.kern
+        collapsedSticker = try c.decodeIfPresent(Bool.self, forKey: .collapsedSticker) ?? d.collapsedSticker
+        expandedHeight = try c.decodeIfPresent(Double.self, forKey: .expandedHeight)
+        createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? .distantPast
         bold = try c.decodeIfPresent(Bool.self, forKey: .bold) ?? d.bold
         underline = try c.decodeIfPresent(Bool.self, forKey: .underline) ?? d.underline
         wide = try c.decodeIfPresent(Bool.self, forKey: .wide) ?? d.wide
         showCheckboxes = try c.decodeIfPresent(Bool.self, forKey: .showCheckboxes) ?? d.showCheckboxes
         opacity = try c.decodeIfPresent(Double.self, forKey: .opacity) ?? d.opacity
         fontSize = try c.decodeIfPresent(Double.self, forKey: .fontSize) ?? d.fontSize
+        if wide && !c.contains(.kern) { kern = fontSize * 0.12 }
+        wide = false
         hideDone = try c.decodeIfPresent(Bool.self, forKey: .hideDone) ?? d.hideDone
         smartSort = try c.decodeIfPresent(Bool.self, forKey: .smartSort) ?? d.smartSort
         stickyVisible = try c.decodeIfPresent(Bool.self, forKey: .stickyVisible) ?? d.stickyVisible
@@ -431,8 +498,12 @@ final class Store: ObservableObject {
     func addBoard(_ template: Board? = nil) -> UUID {
         var board = template ?? Board()
         if template == nil {
-            let colors = NoteColor.allCases
-            board.color = colors[boards.count % colors.count]
+            if let style = defaultAppearance {
+                board.copyAppearance(from: style)
+            } else {
+                let colors = NoteColor.allCases
+                board.color = colors[boards.count % colors.count]
+            }
             board.sections = [TaskSection(title: "Heading")]
         }
         board.stickyVisible = true
@@ -441,6 +512,17 @@ final class Store: ObservableObject {
     }
 
     func deleteBoard(_ id: UUID) { boards.remove(id: id) }
+
+    /// Look for new stickers, set with Window ▸ Use as Default.
+    var defaultAppearance: Board? {
+        get {
+            UserDefaults.standard.data(forKey: "defaultAppearance")
+                .flatMap { try? JSONDecoder().decode(Board.self, from: $0) }
+        }
+        set {
+            UserDefaults.standard.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: "defaultAppearance")
+        }
+    }
 
     func requestFocus(_ id: UUID, context: String) {
         focusRequest = FocusRequest(id: id, context: context)
@@ -654,8 +736,9 @@ struct TaskRow: View {
                     .tracking(style.tracking)
                     .lines(for: item.title, font: style.font(), tracking: style.tracking,
                            underline: style.underline ? ink.opacity(0.6) : nil,
-                           strikethrough: done ? ink.opacity(0.45) : nil)
-                    .foregroundStyle(done ? ink.opacity(0.45) : ink)
+                           strikethrough: done || style.strikethrough ? ink.opacity(0.45) : nil)
+                    .foregroundStyle(style.textColor(dimmed: done))
+                    .outlined(style.outline, ink)
                     .focused($titleFocused)
                     .onSubmit(onReturn)
                     .onChange(of: titleFocused) { _, focused in
@@ -765,8 +848,10 @@ struct SectionView: View {
                     .font(style.font(1, weight: .semibold))
                     .tracking(style.tracking)
                     .lines(for: section.title, font: style.font(1, weight: .semibold), tracking: style.tracking,
-                           underline: ink.opacity(0.8))
-                    .foregroundStyle(ink)
+                           underline: ink.opacity(0.8),
+                           strikethrough: style.strikethrough ? ink.opacity(0.45) : nil)
+                    .foregroundStyle(style.textColor())
+                    .outlined(style.outline, ink)
                     .focused($titleFocused)
                     .onSubmit { addTask(atTop: true) }
                     .onChange(of: titleFocused) { _, focused in
@@ -932,7 +1017,11 @@ struct StickyView: View {
             .padding(.top, 10)
             .padding(.bottom, 2)
 
-            BoardView(board: board)
+            if board.wrappedValue.collapsedSticker {
+                Spacer(minLength: 0)
+            } else {
+                BoardView(board: board)
+            }
         }
         .background(board.wrappedValue.background.opacity(board.wrappedValue.opacity))
         .ignoresSafeArea()
@@ -1116,6 +1205,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 stickyLevels[board.id] = board.level
                 window.orderFront(nil)
             }
+            if stickyCollapsed[board.id] != board.collapsedSticker {
+                let known = stickyCollapsed[board.id] != nil
+                stickyCollapsed[board.id] = board.collapsedSticker
+                setCollapsed(board, window: window, animate: known)
+            }
             if pendingKeyBoardID == board.id {
                 pendingKeyBoardID = nil
                 NSApp.activate(ignoringOtherApps: true)
@@ -1124,10 +1218,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 
+    private var stickyCollapsed: [UUID: Bool] = [:]
+    private let collapsedHeight: CGFloat = 40
+
+    /// Window ▸ Collapse shrinks a sticker to its title, keeping its top edge in place.
+    private func setCollapsed(_ board: Board, window: NSWindow, animate: Bool) {
+        var frame = window.frame
+        let top = frame.maxY
+        if board.collapsedSticker {
+            if frame.height > collapsedHeight + 1, let i = store.boards.firstIndex(where: { $0.id == board.id }) {
+                store.boards[i].expandedHeight = Double(frame.height)
+            }
+            window.minSize = NSSize(width: 220, height: collapsedHeight)
+            frame.size.height = collapsedHeight
+        } else {
+            window.minSize = NSSize(width: 220, height: 150)
+            guard frame.height <= collapsedHeight + 1 else { return }
+            frame.size.height = CGFloat(board.expandedHeight ?? 400)
+        }
+        frame.origin.y = top - frame.height
+        window.setFrame(frame, display: true, animate: animate)
+    }
+
     private func makeSticky(for board: Board, index: Int) -> NSWindow {
         let window = StickyWindow(
             contentRect: NSRect(x: 0, y: 0, width: 360, height: 520),
-            styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: false)
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
@@ -1322,14 +1438,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func fillWindowMenu(_ menu: NSMenu) {
         menu.removeAllItems()
-        menu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
-        menu.addItem(item("Show All Stickers", #selector(showAllStickers), "0"))
+        menu.addItem(item(activeBoard?.collapsedSticker == true ? "Expand" : "Collapse", #selector(toggleCollapse), "m"))
+        menu.addItem(item("Minimize", #selector(minimizeSticker)))
+        menu.addItem(item("Zoom", #selector(zoomSticker), "m", [.command, .shift]))
+        menu.addItem(item("Fill", #selector(fillSticker)))
+        menu.addItem(item("Center", #selector(centerSticker)))
+        menu.addItem(submenu("Move & Resize", Placement.allCases.map { place in
+            let entry = item(place.title, #selector(placeSticker(_:)))
+            entry.representedObject = place.rawValue
+            return entry
+        }))
         menu.addItem(.separator())
-        for level in StickyLevel.allCases {
+        menu.addItem(item("Float on Top", #selector(toggleFloat), "f", [.command, .option]))
+        menu.addItem(item("Translucent", #selector(toggleTranslucent), "t", [.command, .option]))
+        menu.addItem(submenu("Sticker Position", StickyLevel.allCases.map { level in
             let entry = item(level.label, #selector(setLevel(_:)))
             entry.representedObject = level.rawValue
-            menu.addItem(entry)
-        }
+            return entry
+        }))
+        menu.addItem(item("Use as Default", #selector(useAsDefault)))
+        menu.addItem(.separator())
+        menu.addItem(submenu("Arrange By", ArrangeOrder.allCases.map { order in
+            let entry = item(order.title, #selector(arrangeStickers(_:)))
+            entry.representedObject = order.rawValue
+            return entry
+        }))
+        menu.addItem(item("Bring All to Front", #selector(bringAllToFront)))
+        menu.addItem(item("Show All Stickers", #selector(showAllStickers), "0"))
         menu.addItem(.separator())
         addStickerList(to: menu)
     }
@@ -1376,6 +1511,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 
+    /// Wide color chip like the Stickies Color menu.
+    private func colorBar(_ color: Color) -> NSImage {
+        let fill = NSColor(color)
+        return NSImage(size: NSSize(width: 22, height: 12), flipped: false) { rect in
+            let path = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: 2, yRadius: 2)
+            fill.setFill()
+            path.fill()
+            NSColor.black.withAlphaComponent(0.2).setStroke()
+            path.stroke()
+            return true
+        }
+    }
+
+    private func kernItem(_ title: String, _ value: Double, tag: Int = 0) -> NSMenuItem {
+        let entry = item(title, #selector(setKern(_:)))
+        entry.representedObject = value
+        entry.tag = tag
+        return entry
+    }
+
     private func nsFont(_ style: FontStyle, size: CGFloat = 13) -> NSFont {
         let system = NSFont.systemFont(ofSize: size)
         func design(_ d: NSFontDescriptor.SystemDesign) -> NSFont {
@@ -1399,7 +1554,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private static let opacities: [Double] = [1.0, 0.95, 0.85, 0.75, 0.6]
 
-    private static let fontSizes: [Double] = [10, 11, 12, 13, 14, 16, 18, 20, 24]
+    /// Text sizes; 13 pt is 100%.
+    private static let fontSizes: [Double] = [8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24, 26, 28, 32, 36, 40, 48, 64]
+    private static let baseFontSize = 13.0
+
+    /// Color menu order and ⌘1…⌘7, following Stickies.
+    private static let colorOrder: [NoteColor] = [.yellow, .blue, .green, .pink, .purple, .gray, .orange]
 
     private func submenu(_ title: String, _ items: [NSMenuItem]) -> NSMenuItem {
         let parent = NSMenuItem(title: title, action: nil, keyEquivalent: "")
@@ -1436,8 +1596,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         fileMenu.addItem(item("Import Text…", #selector(importText), "o"))
         fileMenu.addItem(item("Export Text…", #selector(exportText), "e"))
         fileMenu.addItem(.separator())
-        fileMenu.addItem(item("Copy as Text", #selector(copyAsText), "c", [.command, .option]))
-        fileMenu.addItem(item("New Sticker from Clipboard", #selector(pasteAsSticker), "v", [.command, .option]))
+        fileMenu.addItem(item("Copy as Text", #selector(copyAsText), "c", [.command, .option, .shift]))
+        fileMenu.addItem(item("New Sticker from Clipboard", #selector(pasteAsSticker), "v", [.command, .option, .shift]))
         fileMenu.addItem(.separator())
         fileMenu.addItem(NSMenuItem(title: "Hide Sticker", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
         fileMenu.addItem(item("Delete Sticker…", #selector(deleteActiveBoard), "\u{8}"))
@@ -1460,6 +1620,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
         // Font
         let fontMenu = NSMenu(title: "Font")
+        fontMenu.addItem(item("Show Fonts", #selector(showFonts), "t"))
+        fontMenu.addItem(.separator())
         for style in FontStyle.allCases {
             let entry = item(style.label, #selector(setFontStyle(_:)))
             entry.representedObject = style.rawValue
@@ -1467,18 +1629,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             fontMenu.addItem(entry)
         }
         fontMenu.addItem(.separator())
-        fontMenu.addItem(item("Bold", #selector(toggleBold), "b"))
-        fontMenu.addItem(item("Italic", #selector(toggleItalic), "i"))
-        fontMenu.addItem(item("Underline", #selector(toggleUnderline), "u"))
-        fontMenu.addItem(item("Wide Spacing", #selector(toggleWide)))
+        let bold = item("Bold", #selector(toggleBold), "b")
+        bold.attributedTitle = NSAttributedString(string: "Bold", attributes: [.font: NSFont.boldSystemFont(ofSize: 13)])
+        fontMenu.addItem(bold)
+        let italic = item("Italic", #selector(toggleItalic), "i")
+        italic.attributedTitle = NSAttributedString(string: "Italic", attributes: [
+            .font: NSFontManager.shared.convert(NSFont.systemFont(ofSize: 13), toHaveTrait: .italicFontMask),
+            .obliqueness: 0.2,
+        ])
+        fontMenu.addItem(italic)
+        let underline = item("Underline", #selector(toggleUnderline), "u")
+        underline.attributedTitle = NSAttributedString(string: "Underline",
+            attributes: [.underlineStyle: NSUnderlineStyle.single.rawValue])
+        fontMenu.addItem(underline)
+        let strike = item("Strikethrough", #selector(toggleStrikethrough))
+        strike.attributedTitle = NSAttributedString(string: "Strikethrough",
+            attributes: [.strikethroughStyle: NSUnderlineStyle.single.rawValue])
+        fontMenu.addItem(strike)
+        let outline = item("Outline", #selector(toggleOutline))
+        outline.attributedTitle = NSAttributedString(string: "Outline",
+            attributes: [.strokeWidth: 3.0, .font: NSFont.systemFont(ofSize: 13)])
+        fontMenu.addItem(outline)
         fontMenu.addItem(.separator())
         fontMenu.addItem(item("Bigger", #selector(fontBigger), "+"))
         fontMenu.addItem(item("Smaller", #selector(fontSmaller), "-"))
         fontMenu.addItem(submenu("Size", Self.fontSizes.map { size in
-            let entry = item("\(Int(size)) pt", #selector(setFontSize(_:)))
+            let percent = Int((size / Self.baseFontSize * 100).rounded())
+            let entry = item("\(Int(size)) pt  —  \(percent)%", #selector(setFontSize(_:)))
             entry.representedObject = size
             return entry
         }))
+        fontMenu.addItem(.separator())
+        fontMenu.addItem(submenu("Kern", [
+            kernItem("Use Default", 0), kernItem("Use None", 0, tag: 1),
+            kernItem("Tighten", -0.5), kernItem("Loosen", 0.5),
+        ]))
         fontMenu.addItem(.separator())
         var inkItems: [NSMenuItem] = Self.inkPresets.map { name, hex in
             let entry = item(name, #selector(setTextColor(_:)))
@@ -1489,13 +1674,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         inkItems.append(.separator())
         inkItems.append(item("Custom…", #selector(customTextColor)))
         fontMenu.addItem(submenu("Text Color", inkItems))
+        fontMenu.addItem(item("Show Colors", #selector(customTextColor), "c", [.command, .shift]))
+        fontMenu.addItem(.separator())
+        fontMenu.addItem(item("Copy Style", #selector(copyStyle), "c", [.command, .option]))
+        fontMenu.addItem(item("Paste Style", #selector(pasteStyle), "v", [.command, .option]))
 
         // Color
         let colorMenu = NSMenu(title: "Color")
-        for color in NoteColor.allCases {
-            let entry = item(color.label, #selector(setNoteColor(_:)))
+        for (index, color) in Self.colorOrder.enumerated() {
+            let entry = item(color.label, #selector(setNoteColor(_:)), "\(index + 1)")
             entry.representedObject = color.rawValue
-            entry.image = swatch(color.color)
+            entry.image = colorBar(color.color)
             colorMenu.addItem(entry)
         }
         colorMenu.addItem(.separator())
@@ -1567,16 +1756,188 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     @objc private func setFontStyle(_ sender: NSMenuItem) {
         guard let style = (sender.representedObject as? String).flatMap(FontStyle.init(rawValue:)) else { return }
-        updateActiveBoard { $0.fontStyle = style }
+        updateActiveBoard {
+            $0.fontStyle = style
+            $0.customFontName = nil
+        }
     }
 
     @objc private func toggleItalic() { updateActiveBoard { $0.italic.toggle() } }
     @objc private func toggleBold() { updateActiveBoard { $0.bold.toggle() } }
     @objc private func toggleUnderline() { updateActiveBoard { $0.underline.toggle() } }
-    @objc private func toggleWide() { updateActiveBoard { $0.wide.toggle() } }
+    @objc private func toggleStrikethrough() { updateActiveBoard { $0.strikethrough.toggle() } }
+    @objc private func toggleOutline() { updateActiveBoard { $0.outline.toggle() } }
     @objc private func toggleCheckboxes() { updateActiveBoard { $0.showCheckboxes.toggle() } }
-    @objc private func fontBigger() { updateActiveBoard { $0.fontSize = min($0.fontSize + 1, 24) } }
-    @objc private func fontSmaller() { updateActiveBoard { $0.fontSize = max($0.fontSize - 1, 10) } }
+    /// Bigger / Smaller step through the Size list.
+    @objc private func fontBigger() {
+        updateActiveBoard { b in b.fontSize = Self.fontSizes.first { $0 > b.fontSize } ?? b.fontSize }
+    }
+    @objc private func fontSmaller() {
+        updateActiveBoard { b in b.fontSize = Self.fontSizes.last { $0 < b.fontSize } ?? b.fontSize }
+    }
+
+    @objc private func setKern(_ sender: NSMenuItem) {
+        guard let value = sender.representedObject as? Double else { return }
+        updateActiveBoard { b in
+            switch sender.title {
+            case "Tighten", "Loosen": b.kern = max(-3, min(10, b.kern + value))
+            default: b.kern = 0
+            }
+        }
+    }
+
+    // MARK: Fonts panel, Copy / Paste Style
+
+    private var fontTargetBoard: UUID?
+
+    private func currentNSFont(_ board: Board) -> NSFont {
+        let size = CGFloat(board.fontSize)
+        if let name = board.customFontName, let font = NSFont(name: name, size: size) { return font }
+        return nsFont(board.fontStyle, size: size)
+    }
+
+    @objc private func showFonts() {
+        guard let board = activeBoard else { return }
+        fontTargetBoard = board.id
+        let manager = NSFontManager.shared
+        manager.target = self
+        manager.action = #selector(changeFont(_:))
+        manager.setSelectedFont(currentNSFont(board), isMultiple: false)
+        manager.orderFrontFontPanel(self)
+    }
+
+    /// Sent by the Fonts panel: any installed font and size can be picked.
+    @objc func changeFont(_ sender: Any?) {
+        guard let id = fontTargetBoard, let i = store.boards.firstIndex(where: { $0.id == id }) else { return }
+        let manager = sender as? NSFontManager ?? NSFontManager.shared
+        let font = manager.convert(currentNSFont(store.boards[i]))
+        store.boards[i].customFontName = font.fontName
+        store.boards[i].fontSize = Double(font.pointSize)
+    }
+
+    private var copiedStyle: Board?
+
+    @objc private func copyStyle() { copiedStyle = activeBoard }
+
+    @objc private func pasteStyle() {
+        guard let style = copiedStyle else { return }
+        updateActiveBoard { $0.copyAppearance(from: style) }
+    }
+
+    @objc private func useAsDefault() {
+        guard let board = activeBoard else { return }
+        var style = Board()
+        style.copyAppearance(from: board)
+        store.defaultAppearance = style
+    }
+
+    // MARK: Window actions
+
+    private var activeWindow: NSWindow? { activeBoardID.flatMap { stickies[$0] } }
+
+    @objc private func toggleCollapse() { updateActiveBoard { $0.collapsedSticker.toggle() } }
+    @objc private func minimizeSticker() { activeWindow?.miniaturize(nil) }
+    @objc private func zoomSticker() { activeWindow?.zoom(nil) }
+
+    @objc private func fillSticker() {
+        guard let window = activeWindow, let screen = window.screen?.visibleFrame else { return }
+        window.setFrame(screen, display: true, animate: true)
+    }
+
+    @objc private func centerSticker() { activeWindow?.center() }
+
+    private enum Placement: String, CaseIterable {
+        case left, right, top, bottom, topLeft, topRight, bottomLeft, bottomRight
+        var title: String {
+            switch self {
+            case .left: return "Left Half"
+            case .right: return "Right Half"
+            case .top: return "Top Half"
+            case .bottom: return "Bottom Half"
+            case .topLeft: return "Top Left Quarter"
+            case .topRight: return "Top Right Quarter"
+            case .bottomLeft: return "Bottom Left Quarter"
+            case .bottomRight: return "Bottom Right Quarter"
+            }
+        }
+        func frame(in s: NSRect) -> NSRect {
+            let w = s.width / 2, h = s.height / 2
+            switch self {
+            case .left: return NSRect(x: s.minX, y: s.minY, width: w, height: s.height)
+            case .right: return NSRect(x: s.midX, y: s.minY, width: w, height: s.height)
+            case .top: return NSRect(x: s.minX, y: s.midY, width: s.width, height: h)
+            case .bottom: return NSRect(x: s.minX, y: s.minY, width: s.width, height: h)
+            case .topLeft: return NSRect(x: s.minX, y: s.midY, width: w, height: h)
+            case .topRight: return NSRect(x: s.midX, y: s.midY, width: w, height: h)
+            case .bottomLeft: return NSRect(x: s.minX, y: s.minY, width: w, height: h)
+            case .bottomRight: return NSRect(x: s.midX, y: s.minY, width: w, height: h)
+            }
+        }
+    }
+
+    @objc private func placeSticker(_ sender: NSMenuItem) {
+        guard let place = (sender.representedObject as? String).flatMap(Placement.init(rawValue:)),
+              let window = activeWindow, let screen = window.screen?.visibleFrame else { return }
+        window.setFrame(place.frame(in: screen), display: true, animate: true)
+    }
+
+    /// Float on Top switches between floating and sitting on the desktop.
+    @objc private func toggleFloat() {
+        updateActiveBoard { $0.level = $0.level == .floating ? .desktop : .floating }
+    }
+
+    @objc private func toggleTranslucent() {
+        updateActiveBoard { $0.opacity = $0.opacity < 0.8 ? 0.95 : 0.6 }
+    }
+
+    @objc private func bringAllToFront() {
+        NSApp.activate(ignoringOtherApps: true)
+        stickies.values.forEach { $0.orderFront(nil) }
+    }
+
+    private enum ArrangeOrder: String, CaseIterable {
+        case color, name, created
+        var title: String {
+            switch self {
+            case .color: return "Color"
+            case .name: return "Name"
+            case .created: return "Date Created"
+            }
+        }
+    }
+
+    /// Lays visible stickers out in rows from the top-left of the screen.
+    @objc private func arrangeStickers(_ sender: NSMenuItem) {
+        guard let order = (sender.representedObject as? String).flatMap(ArrangeOrder.init(rawValue:)),
+              let screen = NSScreen.main?.visibleFrame else { return }
+        let colorRank: (Board) -> Int = { b in
+            b.customColor == nil ? (Self.colorOrder.firstIndex(of: b.color) ?? 99) : 100
+        }
+        let boards = store.boards.enumerated().filter { $0.element.stickyVisible }.sorted { a, b in
+            switch order {
+            case .color: return (colorRank(a.element), a.offset) < (colorRank(b.element), b.offset)
+            case .name:
+                let c = a.element.name.localizedStandardCompare(b.element.name)
+                return c == .orderedSame ? a.offset < b.offset : c == .orderedAscending
+            case .created: return (a.element.createdAt, a.offset) < (b.element.createdAt, b.offset)
+            }
+        }.map(\.element)
+        let gap: CGFloat = 16
+        var x = screen.minX + gap, top = screen.maxY - gap, rowHeight: CGFloat = 0
+        for board in boards {
+            guard let window = stickies[board.id] else { continue }
+            var frame = window.frame
+            if x + frame.width > screen.maxX, x > screen.minX + gap {
+                x = screen.minX + gap
+                top -= rowHeight + gap
+                rowHeight = 0
+            }
+            frame.origin = NSPoint(x: x, y: top - frame.height)
+            window.setFrame(frame, display: true, animate: true)
+            x += frame.width + gap
+            rowHeight = max(rowHeight, frame.height)
+        }
+    }
 
     @objc private func setFontSize(_ sender: NSMenuItem) {
         guard let size = sender.representedObject as? Double else { return }
@@ -1716,7 +2077,7 @@ extension AppDelegate: NSMenuItemValidation {
             menuItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
             return true
         case #selector(newBoard), #selector(showHelp), #selector(toggleSticky(_:)), #selector(showAllStickers),
-             #selector(importText), #selector(pasteAsSticker):
+             #selector(importText), #selector(pasteAsSticker), #selector(bringAllToFront), #selector(arrangeStickers(_:)):
             return true
         default: break
         }
@@ -1728,9 +2089,23 @@ extension AppDelegate: NSMenuItemValidation {
         case #selector(toggleItalic): menuItem.state = board.italic ? .on : .off
         case #selector(toggleBold): menuItem.state = board.bold ? .on : .off
         case #selector(toggleUnderline): menuItem.state = board.underline ? .on : .off
-        case #selector(toggleWide): menuItem.state = board.wide ? .on : .off
+        case #selector(toggleStrikethrough): menuItem.state = board.strikethrough ? .on : .off
+        case #selector(toggleOutline): menuItem.state = board.outline ? .on : .off
+        case #selector(setKern(_:)):
+            switch menuItem.title {
+            case "Use Default": menuItem.state = board.kern == 0 && menuItem.tag == 0 ? .on : .off
+            default: menuItem.state = .off
+            }
+        case #selector(pasteStyle): return copiedStyle != nil
+        case #selector(toggleCollapse): menuItem.title = board.collapsedSticker ? "Expand" : "Collapse"
+        case #selector(toggleFloat): menuItem.state = board.level == .floating ? .on : .off
+        case #selector(toggleTranslucent): menuItem.state = board.opacity < 0.8 ? .on : .off
+        case #selector(minimizeSticker), #selector(zoomSticker), #selector(fillSticker), #selector(centerSticker),
+             #selector(placeSticker(_:)):
+            return activeWindow != nil
         case #selector(toggleCheckboxes): menuItem.state = board.showCheckboxes ? .on : .off
-        case #selector(setFontStyle(_:)): menuItem.state = board.fontStyle.rawValue == value as? String ? .on : .off
+        case #selector(setFontStyle(_:)):
+            menuItem.state = board.customFontName == nil && board.fontStyle.rawValue == value as? String ? .on : .off
         case #selector(setTextColor(_:)): menuItem.state = (board.textColor ?? "") == value as? String ? .on : .off
         case #selector(setNoteColor(_:)):
             menuItem.state = board.customColor == nil && board.color.rawValue == value as? String ? .on : .off

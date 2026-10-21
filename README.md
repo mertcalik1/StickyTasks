@@ -7,7 +7,7 @@ A small macOS app for checklist notes that live on your desktop like stickers.
 - Each task has a small side note field for things like `%30` or `20/20`.
 - Everything is a **sticker** on the desktop — behind your windows, as a normal window, or always on top. There is no main window.
 - **File ▸ Export Text…** saves a sticker as a Markdown checklist; **Import Text…** or **New Sticker from Clipboard** turns text into a sticker.
-- Like Apple's Stickies, the **Font** and **Color** menus in the menu bar change the sticker you clicked last: font style, italic, size, text color, note color, custom color, and opacity. Text size is under **Font ▸ Bigger / Smaller / Size**. The **Window** menu sets where a sticker sits and lists hidden stickers.
+- The menu bar mirrors Apple's Stickies — Font (any installed font, bold, italic, underline, strikethrough, outline, sizes in pt and %, kerning, copy/paste style), Color (⌘1–⌘7), and Window (collapse, zoom, fill, move & resize, float on top, translucent, arrange). The **Font** and **Color** menus in the menu bar change the sticker you clicked last: font style, italic, size, text color, note color, custom color, and opacity. Text size is under **Font ▸ Bigger / Smaller / Size**. The **Window** menu sets where a sticker sits and lists hidden stickers.
 
 ## Build and install
 

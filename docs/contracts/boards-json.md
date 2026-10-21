@@ -17,10 +17,13 @@ A JSON array of boards:
     "customColor": "#A1B2C3",
     "textColor": "#1F3A93",
     "fontStyle": "noteworthy",
+    "customFontName": "AvenirNext-Regular",
     "italic": false,
     "bold": false,
     "underline": false,
-    "wide": false,
+    "strikethrough": false,
+    "outline": false,
+    "kern": 0,
     "showCheckboxes": true,
     "opacity": 0.95,
     "fontSize": 13,
@@ -28,6 +31,9 @@ A JSON array of boards:
     "smartSort": false,
     "stickyVisible": true,
     "level": "desktop",
+    "collapsedSticker": false,
+    "expandedHeight": 520,
+    "createdAt": 783000000,
     "sections": [
       {
         "id": "UUID",
@@ -46,6 +52,10 @@ A JSON array of boards:
 - `textColor`: hex; missing means black.
 - `fontStyle`: `system | rounded | serif | mono | marker | noteworthy | chalkboard`.
 - `level`: `desktop | normal | floating`.
+- `customFontName`: PostScript name from the Fonts panel; overrides `fontStyle` when present.
+- `kern`: letter spacing in points. The old `wide` flag is read once and converted to `kern`.
+- `createdAt`: seconds since 2001 (Foundation `Date`); older stickers get the distant past.
+- The "Use as Default" appearance is stored separately in `UserDefaults` (`defaultAppearance`), not in this file.
 
 ## Compatibility
 
