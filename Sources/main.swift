@@ -917,14 +917,6 @@ struct StickyView: View {
                     .foregroundStyle(style.ink.opacity(0.8))
                     .focused($nameFocused)
                 Group {
-                    Button { board.wrappedValue.fontSize = max(board.wrappedValue.fontSize - 1, 10) } label: {
-                        Image(systemName: "textformat.size.smaller")
-                    }
-                    .help("Smaller text (⌘−)")
-                    Button { board.wrappedValue.fontSize = min(board.wrappedValue.fontSize + 1, 24) } label: {
-                        Image(systemName: "textformat.size.larger")
-                    }
-                    .help("Bigger text (⌘+)")
                     Button { board.wrappedValue.stickyVisible = false } label: {
                         Image(systemName: "xmark")
                     }
@@ -1407,6 +1399,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private static let opacities: [Double] = [1.0, 0.95, 0.85, 0.75, 0.6]
 
+    private static let fontSizes: [Double] = [10, 11, 12, 13, 14, 16, 18, 20, 24]
+
     private func submenu(_ title: String, _ items: [NSMenuItem]) -> NSMenuItem {
         let parent = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         let menu = NSMenu(title: title)
@@ -1480,6 +1474,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         fontMenu.addItem(.separator())
         fontMenu.addItem(item("Bigger", #selector(fontBigger), "+"))
         fontMenu.addItem(item("Smaller", #selector(fontSmaller), "-"))
+        fontMenu.addItem(submenu("Size", Self.fontSizes.map { size in
+            let entry = item("\(Int(size)) pt", #selector(setFontSize(_:)))
+            entry.representedObject = size
+            return entry
+        }))
         fontMenu.addItem(.separator())
         var inkItems: [NSMenuItem] = Self.inkPresets.map { name, hex in
             let entry = item(name, #selector(setTextColor(_:)))
@@ -1578,6 +1577,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc private func toggleCheckboxes() { updateActiveBoard { $0.showCheckboxes.toggle() } }
     @objc private func fontBigger() { updateActiveBoard { $0.fontSize = min($0.fontSize + 1, 24) } }
     @objc private func fontSmaller() { updateActiveBoard { $0.fontSize = max($0.fontSize - 1, 10) } }
+
+    @objc private func setFontSize(_ sender: NSMenuItem) {
+        guard let size = sender.representedObject as? Double else { return }
+        updateActiveBoard { $0.fontSize = size }
+    }
 
     @objc private func setTextColor(_ sender: NSMenuItem) {
         let hex = sender.representedObject as? String ?? ""
@@ -1694,7 +1698,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         • Tab makes a line a subtask of the one above; Shift-Tab moves it back out.
         • Hover a row for + (subtask); right-click to move or delete it.
         • Edit ▸ Show Checkboxes switches between a checklist and plain text.
-        • Hover a sticker's top edge for smaller/bigger text and hide.
+        • Font ▸ Bigger / Smaller (⌘+ / ⌘−) or Font ▸ Size change the text size.
         • Font and Color menus change the sticker you clicked last.
         • Edit ▸ Smart Sort keeps numbered tasks with the same name in order (Homework 1 before Homework 2).
         • File ▸ Export Text… saves a sticker as a Markdown checklist; Import Text… turns a text file into a sticker.
@@ -1734,6 +1738,7 @@ extension AppDelegate: NSMenuItemValidation {
         case #selector(customTextColor):
             let isPreset = Self.inkPresets.contains { ($0.1 ?? "") == (board.textColor ?? "") }
             menuItem.state = isPreset ? .off : .on
+        case #selector(setFontSize(_:)): menuItem.state = board.fontSize == value as? Double ? .on : .off
         case #selector(setOpacity(_:)): menuItem.state = board.opacity == value as? Double ? .on : .off
         case #selector(setLevel(_:)): menuItem.state = board.level.rawValue == value as? String ? .on : .off
         default: break
