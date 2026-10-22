@@ -155,6 +155,12 @@ folding.indentTask(after.id)
 check("Tab into a folded task unfolds it so the line stays visible",
       !folding.sections[0].items[0].collapsed && folding.sections[0].items[0].children.last?.id == after.id)
 check("a task knows what's under it", parent.contains(parent.children[1].id) && !parent.contains(after.id))
+var nested = TaskItem(title: "Proje", children: [TaskItem(title: "a", children: [TaskItem(title: "a1")]), TaskItem(title: "b")])
+check("open task shows no hint", nested.foldedHint == nil)
+nested.collapsed = true
+check("folded task counts every hidden subtask", nested.foldedHint == "3 subtasks")
+nested.children = [TaskItem(title: "only")]
+check("one hidden subtask reads '1 subtask'", nested.foldedHint == "1 subtask")
 let oldTask = #"{"id":"44444444-4444-4444-4444-444444444444","title":"t","note":"","done":false,"children":[]}"#
 check("tasks saved before folding existed still load",
       (try? JSONDecoder().decode(TaskItem.self, from: Data(oldTask.utf8)))?.collapsed == false)

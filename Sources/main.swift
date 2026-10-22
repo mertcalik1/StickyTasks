@@ -15,6 +15,15 @@ struct TaskItem: Identifiable, Codable, Equatable {
     /// Subtasks folded away under this task.
     var collapsed = false
 
+    /// Number of subtasks under this task, at any depth.
+    var descendantCount: Int { children.reduce(0) { $0 + 1 + $1.descendantCount } }
+
+    /// Faint hint shown after a folded task's title, e.g. "3 subtasks".
+    var foldedHint: String? {
+        guard collapsed, descendantCount > 0 else { return nil }
+        return descendantCount == 1 ? "1 subtask" : "\(descendantCount) subtasks"
+    }
+
     /// Whether `id` is this task or anywhere under it.
     func contains(_ id: UUID) -> Bool {
         self.id == id || children.contains { $0.contains(id) }
@@ -843,6 +852,19 @@ struct TaskRow: View {
                            strikethrough: done || style.strikethrough ? ink.opacity(0.45) : nil)
                     .foregroundStyle(style.textColor(dimmed: done))
                     .outlined(style.outline, ink)
+                    .overlay(alignment: .leading) {
+                        // Folded: how many subtasks are hidden, right after the title text.
+                        if let hint = item.foldedHint {
+                            HStack(spacing: 8) {
+                                Text(item.title).font(style.font()).tracking(style.tracking).hidden()
+                                Text(hint).font(style.font(-2)).foregroundStyle(ink.opacity(0.35))
+                            }
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .clipped()
+                            .allowsHitTesting(false)
+                        }
+                    }
                     .focused(focus, equals: item.id)
                     .onSubmit(onReturn)
 
