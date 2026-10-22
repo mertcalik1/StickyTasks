@@ -40,7 +40,7 @@ A JSON array of boards:
         "title": "Mekatronik Sistem Tasarımı",
         "collapsed": false,
         "items": [
-          { "id": "UUID", "title": "Midterm", "note": "%25", "done": false, "children": [] }
+          { "id": "UUID", "title": "Midterm", "note": "%25", "done": false, "collapsed": false, "children": [] }
         ]
       }
     ]
@@ -60,7 +60,7 @@ A JSON array of boards:
 ## Compatibility
 
 - Every `Board` field is decoded with `decodeIfPresent` and a default, so older files load. Keep this when adding fields.
-- `TaskSection` and `TaskItem` use synthesized decoding; adding a field there needs a custom decoder too.
+- `TaskItem` decodes every field with a default (`collapsed` = subtasks folded away). `TaskSection` still uses synthesized decoding; adding a field there needs a custom decoder too.
 
 ## Related
 

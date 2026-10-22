@@ -19,6 +19,7 @@
 
 ## Recent Changelog
 
+- 2026-10-22: **Fold subtasks.** A task with subtasks gets a ▸/▾ arrow in the left margin (and Collapse/Expand Subtasks on right-click) that hides or shows them. Saved as `TaskItem.collapsed`; ↑/↓ skip folded lines; Tab or Add Subtask into a folded task unfolds it; folding away the line with the cursor moves the cursor to the parent. `TaskItem` now decodes tolerantly.
 - 2026-10-22: **Icon fills the whole square.** macOS 26+ puts icons with transparent space around them on a white plate, so the sticker paper now covers the full 1024 px square (macOS rounds the corners), with a bigger corner-to-corner quill and a page-curl corner.
 - 2026-10-22: **App icon.** A diagonal quill pen over a square yellow checklist sticker, drawn in code by `Icon/make_icon.swift` (renders `Icon/icon_1024.png` + an iconset; `iconutil` makes `AppIcon.icns`, which `build.sh` bundles).
 - 2026-10-22: **Shrinking ends at the collapsed bar.** Open stickers can be dragged down to exactly the bar size (220 × 40 pt) and no smaller; letting go at bar height (≤ 60 pt) turns the sticker into the collapsed bar, and ⌄ reopens it to its pre-drag height. Short open stickers (e.g. 100 pt) keep their size across launches.

@@ -143,6 +143,22 @@ check("a short open sticker keeps its size at launch", StickerLayout.expandedHei
 check("after snapping, ⌄ reopens to the height before the drag",
       StickerLayout.heightToRemember(current: 475) == 475 && StickerLayout.expandedHeight(current: 40, remembered: 475) == 475)
 
+print("Folding subtasks")
+let parent = TaskItem(title: "Ödevler", children: [TaskItem(title: "Ödev 1"), TaskItem(title: "Ödev 2")])
+let after = TaskItem(title: "Final")
+var folding = Board()
+folding.sections = [TaskSection(title: "H", items: [parent, after])]
+check("open task: ↑/↓ visit its subtasks", folding.lineOrder.count == 5)
+folding.sections[0].items[0].collapsed = true
+check("folded task: ↑/↓ skip its hidden subtasks", folding.lineOrder == [folding.sections[0].id, parent.id, after.id])
+folding.indentTask(after.id)
+check("Tab into a folded task unfolds it so the line stays visible",
+      !folding.sections[0].items[0].collapsed && folding.sections[0].items[0].children.last?.id == after.id)
+check("a task knows what's under it", parent.contains(parent.children[1].id) && !parent.contains(after.id))
+let oldTask = #"{"id":"44444444-4444-4444-4444-444444444444","title":"t","note":"","done":false,"children":[]}"#
+check("tasks saved before folding existed still load",
+      (try? JSONDecoder().decode(TaskItem.self, from: Data(oldTask.utf8)))?.collapsed == false)
+
 print("Saved data compatibility")
 let old = #"[{"id":"11111111-1111-1111-1111-111111111111","name":"Old","color":"blue","wide":true,"fontSize":13,"sections":[]}]"#
 let decoded = try? JSONDecoder().decode([Board].self, from: Data(old.utf8))

@@ -12,6 +12,13 @@ struct TaskItem: Identifiable, Codable, Equatable {
     var note = ""
     var done = false
     var children: [TaskItem] = []
+    /// Subtasks folded away under this task.
+    var collapsed = false
+
+    /// Whether `id` is this task or anywhere under it.
+    func contains(_ id: UUID) -> Bool {
+        self.id == id || children.contains { $0.contains(id) }
+    }
 
     var counts: (done: Int, total: Int) {
         children.reduce((done ? 1 : 0, 1)) { acc, child in
@@ -23,6 +30,19 @@ struct TaskItem: Identifiable, Codable, Equatable {
     mutating func setDone(_ value: Bool) {
         done = value
         for i in children.indices { children[i].setDone(value) }
+    }
+}
+
+// Decode tolerantly so tasks saved before a field existed still load.
+extension TaskItem {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        note = try c.decodeIfPresent(String.self, forKey: .note) ?? ""
+        done = try c.decodeIfPresent(Bool.self, forKey: .done) ?? false
+        children = try c.decodeIfPresent([TaskItem].self, forKey: .children) ?? []
+        collapsed = try c.decodeIfPresent(Bool.self, forKey: .collapsed) ?? false
     }
 }
 
@@ -350,7 +370,7 @@ extension Board {
         func walk(_ items: [TaskItem]) {
             for item in items where !(hideDone && item.done) {
                 ids.append(item.id)
-                walk(item.children)
+                if !item.collapsed { walk(item.children) }
             }
         }
         for section in sections {
@@ -404,6 +424,7 @@ extension Board {
                 guard i > 0 else { return false }
                 let moved = items.remove(at: i)
                 items[i - 1].children.append(moved)
+                items[i - 1].collapsed = false // keep the moved line visible
                 return true
             }
             for i in items.indices where indent(&items[i].children) { return true }
@@ -850,9 +871,29 @@ struct TaskRow: View {
                     }
                     .fixedSize(horizontal: true, vertical: false)
             }
+            .overlay(alignment: .leading) {
+                // Fold arrow in the left margin, only for tasks that have subtasks.
+                if !item.children.isEmpty {
+                    Button(action: toggleCollapsed) {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: style.size - 3, weight: .bold))
+                            .rotationEffect(.degrees(item.collapsed ? 0 : 90))
+                            .frame(width: 14, height: 14)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(ink.opacity(0.5))
+                    .help(item.collapsed ? "Show subtasks" : "Hide subtasks")
+                    .offset(x: -17)
+                }
+            }
             .contentShape(Rectangle())
             .onHover { hovering = $0 }
             .contextMenu {
+                if !item.children.isEmpty {
+                    Button(item.collapsed ? "Expand Subtasks" : "Collapse Subtasks", action: toggleCollapsed)
+                    Divider()
+                }
                 Button("Add Subtask", action: addChild)
                 Button("Move Up") { onMove(-1) }
                 Button("Move Down") { onMove(1) }
@@ -860,7 +901,7 @@ struct TaskRow: View {
                 Button("Delete", role: .destructive, action: onDelete)
             }
 
-            if !item.children.isEmpty {
+            if !item.children.isEmpty && !item.collapsed {
                 VStack(alignment: .leading, spacing: 3) {
                     ForEach($item.children) { $child in
                         if !(hideDone && child.done) {
@@ -885,8 +926,17 @@ struct TaskRow: View {
         return StickerLayout.noteWidth(rowWidth: rowWidth, fontSize: style.size, checkboxes: style.checkboxes)
     }
 
+    private func toggleCollapsed() {
+        // Folding away the line with the cursor moves the cursor up to this task.
+        if !item.collapsed, let focused = focus.wrappedValue, focused != item.id, item.contains(focused) {
+            moveFocus(focus, to: item.id)
+        }
+        withAnimation(.easeInOut(duration: 0.15)) { item.collapsed.toggle() }
+    }
+
     private func addChild() {
         let new = TaskItem()
+        item.collapsed = false
         item.children.append(new)
         moveFocus(focus, to: new.id)
     }
