@@ -871,6 +871,10 @@ struct TaskRow: View {
                     }
                     .fixedSize(horizontal: true, vertical: false)
             }
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 }
+            // Added after contentShape: the arrow sits outside the row's rectangle, and a
+            // content shape applied over it would make it unclickable.
             .overlay(alignment: .leading) {
                 // Fold arrow in the left margin, only for tasks that have subtasks.
                 if !item.children.isEmpty {
@@ -887,8 +891,6 @@ struct TaskRow: View {
                     .offset(x: -17)
                 }
             }
-            .contentShape(Rectangle())
-            .onHover { hovering = $0 }
             .contextMenu {
                 if !item.children.isEmpty {
                     Button(item.collapsed ? "Expand Subtasks" : "Collapse Subtasks", action: toggleCollapsed)
