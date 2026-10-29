@@ -851,7 +851,6 @@ struct TaskRow: View {
     /// The sticker's one focus tracker: which line has the cursor.
     var focus: FocusState<UUID?>.Binding
     let onDelete: () -> Void
-    let onReturn: () -> Void
     let onMove: (Int) -> Void
 
     @State private var hovering = false
@@ -884,8 +883,9 @@ struct TaskRow: View {
                            strikethrough: done || style.strikethrough ? ink.opacity(0.45) : nil)
                     .foregroundStyle(style.textColor(dimmed: done))
                     .outlined(style.outline, ink)
+                    // No .onSubmit: Return is handled once, by the app's key handler. A wrapping
+                    // field also "submits" when it loses focus, which used to add a second line.
                     .focused(focus, equals: item.id)
-                    .onSubmit(onReturn)
 
                 // Folded: how many subtasks are hidden.
                 if let hint = item.foldedHint {
@@ -961,7 +961,6 @@ struct TaskRow: View {
                                 depth: depth + 1,
                                 focus: focus,
                                 onDelete: { [id = child.id] in item.children.remove(id: id) },
-                                onReturn: { [id = child.id] in insertChild(after: id) },
                                 onMove: { [id = child.id] offset in item.children.move(id: id, by: offset) }
                             ))
                         }
@@ -992,11 +991,6 @@ struct TaskRow: View {
         moveFocus(focus, to: new.id)
     }
 
-    private func insertChild(after id: UUID) {
-        let new = TaskItem()
-        item.children.insert(new, after: id)
-        moveFocus(focus, to: new.id)
-    }
 }
 
 // MARK: - Sections
@@ -1038,7 +1032,6 @@ struct SectionView: View {
                     .foregroundStyle(style.textColor())
                     .outlined(style.outline, ink)
                     .focused(focus, equals: section.id)
-                    .onSubmit { addTask(atTop: true) }
 
                 Group {
                     Button { addTask(atTop: false) } label: { Image(systemName: "plus") }
@@ -1074,7 +1067,6 @@ struct SectionView: View {
                                 item: $item,
                                 focus: focus,
                                 onDelete: { [id = item.id] in section.items.remove(id: id) },
-                                onReturn: { [id = item.id] in insertTask(after: id) },
                                 onMove: { [id = item.id] offset in section.items.move(id: id, by: offset) }
                             )
                         }
@@ -1092,11 +1084,6 @@ struct SectionView: View {
         moveFocus(focus, to: new.id)
     }
 
-    private func insertTask(after id: UUID) {
-        let new = TaskItem()
-        section.items.insert(new, after: id)
-        moveFocus(focus, to: new.id)
-    }
 
     private func removeDone() {
         func prune(_ items: [TaskItem]) -> [TaskItem] {
