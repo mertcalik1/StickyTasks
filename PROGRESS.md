@@ -19,6 +19,7 @@
 
 ## Recent Changelog
 
+- 2026-10-29: **Long titles wrap.** Task titles and headings wrap onto more lines (`TextField(axis: .vertical)`) instead of scrolling out of sight; checkboxes and fold arrows stay by the first line. Return is now handled by the key monitor via `Board.insertLine(after:)`, so it always starts a new task rather than a line break; titles stay one line of text (`oneLine`). The folded-subtask hint moved to just before the note.
 - 2026-10-22: **Folded tasks show a hidden count.** A folded task shows a faint "N subtasks" right after its title, counting all hidden subtasks at any depth (`TaskItem.foldedHint`).
 - 2026-10-22: **Fix: fold arrow didn't respond.** The arrow overlay sat outside the row and was added before `.contentShape(Rectangle())`, which limited clicks to the row's rectangle; it is now added after it.
 - 2026-10-22: **Fold subtasks.** A task with subtasks gets a ▸/▾ arrow in the left margin (and Collapse/Expand Subtasks on right-click) that hides or shows them. Saved as `TaskItem.collapsed`; ↑/↓ skip folded lines; Tab or Add Subtask into a folded task unfolds it; folding away the line with the cursor moves the cursor to the parent. `TaskItem` now decodes tolerantly.

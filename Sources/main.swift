@@ -443,6 +443,28 @@ extension Board {
         return false
     }
 
+    /// Return: a new empty task right after a task, or at the top of a heading's tasks.
+    /// Returns the new task's id.
+    @discardableResult
+    mutating func insertLine(after id: UUID) -> UUID? {
+        let new = TaskItem()
+        if let s = sections.firstIndex(where: { $0.id == id }) {
+            sections[s].items.insert(new, at: 0)
+            sections[s].collapsed = false
+            return new.id
+        }
+        func insert(_ items: inout [TaskItem]) -> Bool {
+            if let i = items.firstIndex(where: { $0.id == id }) {
+                items.insert(new, at: i + 1)
+                return true
+            }
+            for i in items.indices where insert(&items[i].children) { return true }
+            return false
+        }
+        for i in sections.indices where insert(&sections[i].items) { return new.id }
+        return nil
+    }
+
     /// Shift-Tab: the subtask moves out to sit right after its parent.
     @discardableResult
     mutating func outdentTask(_ id: UUID) -> Bool {
@@ -528,6 +550,12 @@ enum StickerLayout {
     static func expandsOnResize(height: Double, collapsedHeight: Double) -> Bool {
         height > collapsedHeight + 20
     }
+}
+
+/// Titles wrap onto more lines on screen but are always one line of text: a line break
+/// pasted or typed into a title becomes a space.
+func oneLine(_ text: String) -> String {
+    text.components(separatedBy: .newlines).joined(separator: " ")
 }
 
 /// Key auto-repeat: macOS sends ~30 repeats a second while a key is held. If moving to the
@@ -795,7 +823,7 @@ extension View {
     /// copy of the text carries the lines instead.
     func lines(for text: String, font: Font, tracking: Double,
                underline: Color? = nil, strikethrough: Color? = nil) -> some View {
-        overlay(alignment: .leading) {
+        overlay(alignment: .topLeading) {
             if underline != nil || strikethrough != nil, !text.isEmpty {
                 Text(text)
                     .font(font)
@@ -803,8 +831,8 @@ extension View {
                     .underline(underline != nil, color: underline ?? .clear)
                     .strikethrough(strikethrough != nil, color: strikethrough ?? .clear)
                     .foregroundStyle(.clear)
-                    .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
                     .allowsHitTesting(false)
             }
         }
@@ -833,7 +861,8 @@ struct TaskRow: View {
         // Without checkboxes a sticker reads like plain text: no marker, no done styling.
         let done = style.checkboxes && item.done
         VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 6) {
+            // First-line alignment: a wrapped title grows downward, the checkbox stays by its first line.
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
                 if style.checkboxes {
                     Button { item.setDone(!item.done) } label: {
                         Image(systemName: item.done ? "checkmark.square.fill" : "square")
@@ -843,8 +872,11 @@ struct TaskRow: View {
                     .buttonStyle(.plain)
                 }
 
-                TextField(style.checkboxes ? "Task" : "", text: $item.title)
+                // Long titles wrap onto the next line instead of scrolling out of sight.
+                TextField(style.checkboxes ? "Task" : "", text: Binding(
+                    get: { item.title }, set: { item.title = oneLine($0) }), axis: .vertical)
                     .textFieldStyle(.plain)
+                    .fixedSize(horizontal: false, vertical: true)
                     .font(style.font())
                     .tracking(style.tracking)
                     .lines(for: item.title, font: style.font(), tracking: style.tracking,
@@ -852,21 +884,16 @@ struct TaskRow: View {
                            strikethrough: done || style.strikethrough ? ink.opacity(0.45) : nil)
                     .foregroundStyle(style.textColor(dimmed: done))
                     .outlined(style.outline, ink)
-                    .overlay(alignment: .leading) {
-                        // Folded: how many subtasks are hidden, right after the title text.
-                        if let hint = item.foldedHint {
-                            HStack(spacing: 8) {
-                                Text(item.title).font(style.font()).tracking(style.tracking).hidden()
-                                Text(hint).font(style.font(-2)).foregroundStyle(ink.opacity(0.35))
-                            }
-                            .lineLimit(1)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .clipped()
-                            .allowsHitTesting(false)
-                        }
-                    }
                     .focused(focus, equals: item.id)
                     .onSubmit(onReturn)
+
+                // Folded: how many subtasks are hidden.
+                if let hint = item.foldedHint {
+                    Text(hint)
+                        .font(style.font(-2))
+                        .foregroundStyle(ink.opacity(0.35))
+                        .fixedSize()
+                }
 
                 Button(action: addChild) { Image(systemName: "plus.circle") }
                     .help("Add subtask (or press Tab in the line below)")
@@ -897,8 +924,8 @@ struct TaskRow: View {
             .onHover { hovering = $0 }
             // Added after contentShape: the arrow sits outside the row's rectangle, and a
             // content shape applied over it would make it unclickable.
-            .overlay(alignment: .leading) {
-                // Fold arrow in the left margin, only for tasks that have subtasks.
+            .overlay(alignment: .topLeading) {
+                // Fold arrow in the left margin, by the first line, only for tasks with subtasks.
                 if !item.children.isEmpty {
                     Button(action: toggleCollapsed) {
                         Image(systemName: "chevron.right")
@@ -910,7 +937,7 @@ struct TaskRow: View {
                     .buttonStyle(.plain)
                     .foregroundStyle(ink.opacity(0.5))
                     .help(item.collapsed ? "Show subtasks" : "Hide subtasks")
-                    .offset(x: -17)
+                    .offset(x: -17, y: max(0, (style.size * 1.25 - 14) / 2))
                 }
             }
             .contextMenu {
@@ -987,7 +1014,7 @@ struct SectionView: View {
     var body: some View {
         let ink = style.ink
         VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Button {
                     withAnimation(.easeInOut(duration: 0.15)) { section.collapsed.toggle() }
                 } label: {
@@ -999,8 +1026,10 @@ struct SectionView: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(ink.opacity(0.5))
 
-                TextField("Heading", text: $section.title)
+                TextField("Heading", text: Binding(
+                    get: { section.title }, set: { section.title = oneLine($0) }), axis: .vertical)
                     .textFieldStyle(.plain)
+                    .fixedSize(horizontal: false, vertical: true)
                     .font(style.font(1, weight: .semibold))
                     .tracking(style.tracking)
                     .lines(for: section.title, font: style.font(1, weight: .semibold), tracking: style.tracking,
@@ -1644,11 +1673,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
         switch key {
         case .returnKey, .enter:
-            // The field's own Return handler adds the line; just hold what's typed next.
+            // Return always starts a new line (never a line break inside a wrapped title).
             // While a character is being composed (accent keys), Return only finishes it.
-            guard modifiers.isEmpty, !editor.hasMarkedText() else { return event }
+            guard modifiers.isEmpty, !editor.hasMarkedText(),
+                  let new = store.boards[b].insertLine(after: line) else { return event }
             beginCursorMove()
-            return event
+            store.requestFocus(new, context: "sticky")
+            return nil
         case .backspace:
             guard modifiers.isEmpty, editor.string.isEmpty, store.boards[b].canRemoveLine(line) else { return event }
             store.focusedLine = nil

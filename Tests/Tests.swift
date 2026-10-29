@@ -165,6 +165,25 @@ let oldTask = #"{"id":"44444444-4444-4444-4444-444444444444","title":"t","note":
 check("tasks saved before folding existed still load",
       (try? JSONDecoder().decode(TaskItem.self, from: Data(oldTask.utf8)))?.collapsed == false)
 
+print("Long lines and Return")
+check("a line break in a title becomes a space", oneLine("İlk satır\nikinci satır") == "İlk satır ikinci satır")
+var ret = Board()
+let r1 = TaskItem(title: "one"), r2 = TaskItem(title: "two")
+ret.sections = [TaskSection(title: "H", collapsed: true, items: [r1, r2])]
+let afterOne = ret.insertLine(after: r1.id)
+check("Return on a task adds an empty line right below it",
+      ret.sections[0].items.map(\.id) == [r1.id, afterOne!, r2.id] && ret.sections[0].items[1].title.isEmpty)
+let top = ret.insertLine(after: ret.sections[0].id)
+check("Return on a heading adds a line at the top and opens the heading",
+      ret.sections[0].items.first?.id == top && !ret.sections[0].collapsed)
+let child = TaskItem(title: "c")
+ret.sections[0].items[0].children = [child]
+let afterChild = ret.insertLine(after: child.id)
+check("Return on a subtask stays at the same level", ret.sections[0].items[0].children.map(\.id) == [child.id, afterChild!])
+let longTitle = TaskItem(title: String(repeating: "uzun başlık ", count: 20) + "son")
+var longBoard = Board(); longBoard.sections = [TaskSection(title: "H", items: [longTitle])]
+check("long titles survive text export/import", TextFormat.parse(TextFormat.export(longBoard), fallbackName: "x").sections[0].items[0].title == longTitle.title)
+
 print("Saved data compatibility")
 let old = #"[{"id":"11111111-1111-1111-1111-111111111111","name":"Old","color":"blue","wide":true,"fontSize":13,"sections":[]}]"#
 let decoded = try? JSONDecoder().decode([Board].self, from: Data(old.utf8))
