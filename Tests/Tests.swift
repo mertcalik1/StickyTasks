@@ -184,6 +184,17 @@ let longTitle = TaskItem(title: String(repeating: "uzun başlık ", count: 20) +
 var longBoard = Board(); longBoard.sections = [TaskSection(title: "H", items: [longTitle])]
 check("long titles survive text export/import", TextFormat.parse(TextFormat.export(longBoard), fallbackName: "x").sections[0].items[0].title == longTitle.title)
 
+print("Clicking the app icon")
+let ids3 = [UUID(), UUID(), UUID()]
+check("open stickers just come forward, nothing new opens",
+      Reopen.stickerToShow(visible: [true, false, false], ids: ids3, lastActive: ids3[2]) == nil)
+check("all hidden: only the sticker used last comes back",
+      Reopen.stickerToShow(visible: [false, false, false], ids: ids3, lastActive: ids3[1]) == ids3[1])
+check("all hidden, none used yet: just the first one",
+      Reopen.stickerToShow(visible: [false, false, false], ids: ids3, lastActive: nil) == ids3[0])
+check("a deleted 'last used' sticker falls back to the first",
+      Reopen.stickerToShow(visible: [false, false, false], ids: ids3, lastActive: UUID()) == ids3[0])
+
 print("Saved data compatibility")
 let old = #"[{"id":"11111111-1111-1111-1111-111111111111","name":"Old","color":"blue","wide":true,"fontSize":13,"sections":[]}]"#
 let decoded = try? JSONDecoder().decode([Board].self, from: Data(old.utf8))

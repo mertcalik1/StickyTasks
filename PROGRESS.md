@@ -19,6 +19,7 @@
 
 ## Recent Changelog
 
+- 2026-10-31: **App icon click shows one sticker, not all.** A Dock/app icon click used to run Show All Stickers, bringing back every hidden sticker (including empty ones). Now it brings open stickers to the front, or — if all are hidden — shows only the one used last (`Reopen.stickerToShow`). Show All stays on ⌘0.
 - 2026-10-29: **Fix: Enter added two lines.** The title and heading fields still had their old `.onSubmit` handlers next to the key monitor's Return handling, and wrapping fields also submit when they lose focus, so a second line appeared. The `.onSubmit` handlers and their `onReturn` plumbing are removed; Return is handled only by `handleEditorKey` → `Board.insertLine`.
 - 2026-10-29: **Long titles wrap.** Task titles and headings wrap onto more lines (`TextField(axis: .vertical)`) instead of scrolling out of sight; checkboxes and fold arrows stay by the first line. Return is now handled by the key monitor via `Board.insertLine(after:)`, so it always starts a new task rather than a line break; titles stay one line of text (`oneLine`). The folded-subtask hint moved to just before the note.
 - 2026-10-22: **Folded tasks show a hidden count.** A folded task shows a faint "N subtasks" right after its title, counting all hidden subtasks at any depth (`TaskItem.foldedHint`).

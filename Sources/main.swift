@@ -558,6 +558,17 @@ func oneLine(_ text: String) -> String {
     text.components(separatedBy: .newlines).joined(separator: " ")
 }
 
+/// What a click on the app icon (a "reopen") shows.
+enum Reopen {
+    /// Open stickers just come to the front (nil = nothing new to show). If every sticker is
+    /// hidden, only the one used last comes back, not all of them.
+    static func stickerToShow(visible: [Bool], ids: [UUID], lastActive: UUID?) -> UUID? {
+        guard !visible.contains(true), !ids.isEmpty else { return nil }
+        if let lastActive, ids.contains(lastActive) { return lastActive }
+        return ids.first
+    }
+}
+
 /// Key auto-repeat: macOS sends ~30 repeats a second while a key is held. If moving to the
 /// next line takes longer than that, repeats pile up in the system's event queue and keep
 /// arriving after the key is released. A repeat that waited longer than one repeat interval
@@ -1420,7 +1431,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var lastHideDate = Date.distantPast
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if Date().timeIntervalSince(lastHideDate) > 1.5 { showAllStickers() }
+        guard Date().timeIntervalSince(lastHideDate) > 1.5 else { return false }
+        if let id = Reopen.stickerToShow(visible: store.boards.map(\.stickyVisible),
+                                         ids: store.boards.map(\.id), lastActive: lastActiveBoardID),
+           let i = store.boards.firstIndex(where: { $0.id == id }) {
+            store.boards[i].stickyVisible = true
+            pendingKeyBoardID = id
+        } else {
+            bringAllToFront()
+        }
         return false
     }
 
