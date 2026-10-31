@@ -1120,9 +1120,11 @@ struct BoardView: View {
     @Environment(\.editContext) var context
     @Binding var board: Board
     @FocusState private var focusedLine: UUID?
+    /// Text area width, measured beside the list (not around it) and rounded, so growing
+    /// or shrinking the sticker's height never re-lays out every row.
+    @State private var width: Double = 10_000
 
     var body: some View {
-        GeometryReader { geometry in
         ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: board.fontSize * 0.9) {
@@ -1151,7 +1153,15 @@ struct BoardView: View {
             if let line { proxy.scrollTo(line) }
         }
         }
-        .environment(\.contentWidth, geometry.size.width - 28)
+        .background(GeometryReader { geometry in
+            Color.clear
+                .onAppear { width = (geometry.size.width / 4).rounded() * 4 }
+                .onChange(of: (geometry.size.width / 4).rounded() * 4) { _, w in width = w }
+        })
+        .environment(\.contentWidth, width - 28)
+        // A collapsed sticker keeps its lines (hidden); don't leave the cursor in one.
+        .onChange(of: board.collapsedSticker) { _, collapsed in
+            if collapsed { focusedLine = nil }
         }
         .environment(\.hideDone, board.hideDone)
         .environment(\.noteStyle, board.style)
@@ -1232,9 +1242,15 @@ struct StickyView: View {
             .padding(.bottom, board.wrappedValue.collapsedSticker ? 0 : 2)
             .frame(maxHeight: board.wrappedValue.collapsedSticker ? .infinity : nil)
 
-            if !board.wrappedValue.collapsedSticker {
-                BoardHost(board: board.wrappedValue, binding: board).equatable()
-            }
+            // Kept alive (just hidden) while collapsed, so opening a full sticker doesn't have
+            // to build every line in the middle of the animation.
+            let collapsed = board.wrappedValue.collapsedSticker
+            BoardHost(board: board.wrappedValue, binding: board).equatable()
+                .frame(maxHeight: collapsed ? 0 : .infinity)
+                .clipped()
+                .opacity(collapsed ? 0 : 1)
+                .allowsHitTesting(!collapsed)
+                .accessibilityHidden(collapsed)
         }
         .background(board.wrappedValue.background.opacity(board.wrappedValue.opacity))
         // Round every corner, so a collapsed sticker is a rounded bar, not flat at the bottom.
@@ -1502,8 +1518,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             frame.size.height = CGFloat(height)
         }
         frame.origin.y = top - frame.height
-        window.setFrame(frame, display: true, animate: animate)
-        window.invalidateShadow()
+        if animate {
+            // Animator-driven: smooth, and doesn't block the app while it runs.
+            NSAnimationContext.runAnimationGroup({ context in
+                context.duration = 0.18
+                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                window.animator().setFrame(frame, display: true)
+            }, completionHandler: { window.invalidateShadow() })
+        } else {
+            window.setFrame(frame, display: true)
+            window.invalidateShadow()
+        }
     }
 
     private func makeSticky(for board: Board, index: Int) -> NSWindow {
