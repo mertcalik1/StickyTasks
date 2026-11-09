@@ -1,6 +1,6 @@
 # StickyTasks
 
-A small macOS app for checklist notes that live on your desktop like stickers.
+A small app for checklist notes that live on your desktop like stickers — for macOS (Swift, this folder) and Windows (Electron, [`windows/`](windows/README.md)).
 
 - **Stickers** (e.g. "Dersler", "Projeler") contain **headings**, headings contain **tasks** with checkboxes, and tasks can have **subtasks**.
 - **Edit ▸ Smart Sort** keeps numbered items with the same name in order: "Homework 1" moves ahead of "Homework 2", everything else stays put.

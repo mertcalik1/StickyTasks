@@ -1,0 +1,188 @@
+:root {
+  --bg: #FFF7B3;
+  --ink: #000;
+  --font: "Segoe UI", system-ui, sans-serif;
+  --size: 13px;
+  --kern: 0px;
+  --indent: 21px;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: var(--size);
+  letter-spacing: var(--kern);
+}
+
+#sticker { display: flex; flex-direction: column; height: 100%; }
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 8px 4px 14px;
+  -webkit-app-region: drag;   /* drag the sticker by its title bar */
+  flex: none;
+}
+header input, header button { -webkit-app-region: no-drag; }
+
+#name {
+  flex: 1;
+  min-width: 0;
+  font-size: calc(var(--size) + 2px);
+  font-weight: 700;
+  opacity: 0.8;
+}
+
+header button {
+  border: none;
+  background: none;
+  color: var(--ink);
+  opacity: 0.3;
+  width: 22px;
+  height: 22px;
+  font-size: 12px;
+  border-radius: 4px;
+  cursor: default;
+}
+#sticker:hover header button { opacity: 0.6; }
+header button:hover { opacity: 1 !important; background: rgba(0, 0, 0, 0.08); }
+
+#lines {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px 14px 12px;
+}
+.collapsed #lines { display: none; }
+
+input {
+  border: none;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  padding: 1px 0;
+  min-width: 0;
+}
+
+.section { margin-bottom: calc(var(--size) * 0.9); }
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: calc(var(--size) * 1.6);
+}
+
+.chevron, .check, .add {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--ink);
+  cursor: default;
+  flex: none;
+}
+.chevron { width: 12px; opacity: 0.5; font-size: calc(var(--size) - 3px); transition: transform 0.12s; }
+.section.closed .chevron { transform: rotate(-90deg); }
+
+.heading { flex: 1; font-weight: 600; font-size: calc(var(--size) + 1px); text-decoration: underline; }
+
+/* Titles and headings are one-row textareas that grow with their text (long lines wrap). */
+textarea.line {
+  field-sizing: content;
+  resize: none;
+  overflow: hidden;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  padding: 1px 0;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+textarea.heading { font-weight: 600; font-size: calc(var(--size) + 1px); }
+
+/* Checkbox, fold arrow and note stay by the first line of a wrapped title. */
+.row { align-items: flex-start; }
+.row > .check, .row > .add, .row > .chevron, .row > .note, .row > .hint { margin-top: 2px; }
+.row { position: relative; }
+.fold {
+  position: absolute;
+  left: -17px;
+  top: 3px;
+  width: 14px;
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--ink);
+  opacity: 0.5;
+  font-size: calc(var(--size) - 3px);
+  cursor: default;
+  transition: transform 0.12s;
+}
+.fold.folded { transform: rotate(-90deg); }
+.hint { flex: none; font-size: calc(var(--size) - 2px); opacity: 0.35; white-space: nowrap; }
+
+.items { padding-left: 18px; }
+.children { padding-left: var(--indent); }
+
+.check { width: calc(var(--size) + 2px); height: calc(var(--size) + 2px); font-size: calc(var(--size) + 1px); opacity: 0.55; line-height: 1; }
+.check.done { color: #2a9d3a; opacity: 1; }
+
+.title { flex: 1; }
+.done-text { opacity: 0.45; text-decoration: line-through; }
+
+/* The side note hugs the right edge and grows to the left as it gets longer. */
+.note {
+  field-sizing: content;
+  min-width: calc(var(--size) * 6.5);
+  max-width: calc(var(--size) * 20);
+  text-align: right;
+  font-size: calc(var(--size) - 1px);
+  opacity: 0.6;
+}
+
+.add { opacity: 0; font-size: calc(var(--size) - 1px); width: 16px; }
+.row:hover .add { opacity: 0.45; }
+.add:hover { opacity: 1 !important; }
+.plain .row .add-child { display: none; }
+
+#addHeading {
+  border: none;
+  background: none;
+  color: var(--ink);
+  opacity: 0.4;
+  font: inherit;
+  font-size: calc(var(--size) - 1px);
+  padding: 2px 0;
+  cursor: default;
+}
+#addHeading:hover { opacity: 0.8; }
+
+/* Font menu styles */
+.bold input, .bold textarea { font-weight: 700; }
+.bold .heading { font-weight: 900; }
+.italic input, .italic textarea { font-style: italic; }
+.underline .title { text-decoration: underline; }
+.strike .title, .strike .heading { text-decoration-line: line-through; }
+.underline.strike .title { text-decoration-line: underline line-through; }
+.outline input, .outline textarea, .outline .heading {
+  color: var(--bg);
+  -webkit-text-stroke: 0.7px var(--ink);
+  caret-color: var(--ink);
+}
+
+#colorPicker { position: fixed; left: -100px; top: 0; width: 1px; height: 1px; opacity: 0; }
+
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-thumb { background: rgba(0, 0, 0, 0.15); border-radius: 3px; }

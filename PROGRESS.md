@@ -5,7 +5,7 @@
 - Project: `StickyTasks`
 - Purpose: macOS sticky-note checklist app for course and project tasks. Stickers only — no main window.
 - Branch: `main`
-- Runtime/stack: Swift (AppKit + SwiftUI), macOS 14+, built with `swiftc` via `build.sh`.
+- Runtime/stack: Mac — Swift (AppKit + SwiftUI), macOS 14+, built with `swiftc` via `build.sh`. Windows — Electron in `windows/` (`npm start`, `npm run dist`).
 - Current architecture summary: single-file app (`Sources/main.swift`). A `Store` holds boards and saves them to JSON; an `AppDelegate` owns one sticker window per visible board, the Stickies-style menu bar, and a menu bar (status) item. See [[architecture/overview]].
 - Code validation: `./test.sh` (command-line tests) and `./build.sh`; testing is done from the terminal, not by driving the UI.
 - Docs-only validation: Review Markdown files, links, and wikilinks.
@@ -13,12 +13,13 @@
 
 ## Active Follow-ups
 
-- Windows version (Electron, `windows/`) is paused at Mert's request, half-built and not committed: model, main process, sticker window and tests are written but untested; still to do: run `npm test` / `npm run smoke`, GitHub Actions build of the installer, version tag `v1.0.0`.
+- Windows version: try it on a real Windows PC (`windows/README.md`); later: a GitHub Actions build of the installer, a `v1.0.0` release, optional code signing.
 - UI-only behavior (focus, scrolling, window levels) is not covered by `./test.sh`; Mert checks it by hand.
 - Optional: a read-only WidgetKit widget would need an Xcode project and signing (see [[decisions/0002-native-sticker-windows]]).
 
 ## Recent Changelog
 
+- 2026-11-09: **Windows version in the repo.** The Electron app in `windows/` passes `npm test` (13) and `npm run smoke` (23 end-to-end checks with hidden windows), now has subtask folding with the hidden count, wrapping titles/headings (auto-growing textareas), and one-sticker reopen from the tray. Setup guide for a Windows PC in `windows/README.md`; ADR [[decisions/0003-electron-for-windows]]; `.gitattributes` keeps LF line endings on Windows checkouts.
 - 2026-10-31: **Smoother opening of full stickers.** (1) The width measurement no longer wraps the whole list: a background `GeometryReader` stores a rounded width in `@State`, so height changes (opening, dragging) don't re-lay out every row. (2) A collapsed sticker keeps its rows alive but hidden (zero height), so expanding doesn't build every text field mid-animation; focus is cleared on collapse. (3) Collapse/expand uses a non-blocking `NSAnimationContext` animator (0.18 s, ease-in-out).
 - 2026-10-31: **App icon click shows one sticker, not all.** A Dock/app icon click used to run Show All Stickers, bringing back every hidden sticker (including empty ones). Now it brings open stickers to the front, or — if all are hidden — shows only the one used last (`Reopen.stickerToShow`). Show All stays on ⌘0.
 - 2026-10-29: **Fix: Enter added two lines.** The title and heading fields still had their old `.onSubmit` handlers next to the key monitor's Return handling, and wrapping fields also submit when they lose focus, so a second line appeared. The `.onSubmit` handlers and their `onReturn` plumbing are removed; Return is handled only by `handleEditorKey` → `Board.insertLine`.

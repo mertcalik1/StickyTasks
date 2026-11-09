@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+  <title>StickyTasks</title>
+  <link rel="stylesheet" href="sticker.css">
+</head>
+<body>
+  <div id="sticker">
+    <header id="header">
+      <input id="name" placeholder="Untitled" spellcheck="false">
+      <button id="menu" title="Menu (or right-click the title)">⋯</button>
+      <button id="collapse" title="Collapse to title (Ctrl+M)">⌃</button>
+      <button id="close" title="Hide sticker (Ctrl+W)">✕</button>
+    </header>
+    <main id="lines"></main>
+  </div>
+  <input type="color" id="colorPicker" tabindex="-1">
+  <script src="model.js"></script>
+  <script src="sticker.js"></script>
+</body>
+</html>

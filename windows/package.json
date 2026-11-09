@@ -1,0 +1,49 @@
+{
+  "name": "stickytasks",
+  "productName": "StickyTasks",
+  "version": "1.0.0",
+  "description": "Checklist notes that live on your desktop like stickers",
+  "author": "Mert Çalık",
+  "license": "MIT",
+  "private": true,
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "smoke": "node scripts/smoke.js",
+    "dist": "electron-builder --win nsis --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "33.2.1",
+    "electron-builder": "25.1.8"
+  },
+  "build": {
+    "appId": "com.mertcalik.stickytasks",
+    "productName": "StickyTasks",
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "assets"
+    },
+    "win": {
+      "target": "nsis",
+      "icon": "assets/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "runAfterFinish": true
+    },
+    "artifactName": "StickyTasks-Setup-${version}.${ext}"
+  },
+  "allowScripts": {
+    "electron@33.2.1": true
+  }
+}

@@ -1,0 +1,5 @@
+# Keep LF line endings in the repo on both Mac and Windows, so a checkout on Windows
+# doesn't turn every file into a whole-file change.
+* text=auto eol=lf
+*.png binary
+*.icns binary
