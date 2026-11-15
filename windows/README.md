@@ -59,4 +59,7 @@ Either:
   click **More info ▸ Run anyway**.
 - "On Desktop" stickers on Windows are ordinary windows that aren't kept on top; Windows has no
   desktop-level window like macOS.
+- `npm install` finishes with `scripts/ensure-electron.js`: on new Node versions (seen on Node 26)
+  Electron's own install step leaves `node_modules\electron\dist` without `electron.exe` and
+  reports no error, so the script unpacks the same verified download with Windows' built-in `tar`.
 - The Mac app (`Sources/`, `build.sh`, `test.sh`) only builds on a Mac.
