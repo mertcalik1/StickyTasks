@@ -27,6 +27,18 @@ module.exports = async function smoke({ app, windows, boards, runCommand, sticke
     console.log('Sticker window');
     check('sticker window loads and draws its lines', (await js('document.querySelectorAll(".line").length')) > 3);
 
+    check('no row shows the word "null"', !(await js('document.querySelector("#lines").textContent')).includes('null'));
+
+    console.log('Sticker name');
+    const top = M.lineOrder(boards()[0])[0];
+    await js('document.querySelector("#name").focus()');
+    await js('__sticky.key("Enter")');
+    check('Enter in the sticker name moves to the first heading', (await js('__sticky.active()')).id === top);
+    await js('__sticky.key("ArrowUp")');
+    check('↑ on the first line goes back to the sticker name', (await js('document.activeElement.id')) === 'name');
+    await js('__sticky.key("ArrowDown")');
+    check('↓ in the sticker name moves to the first heading', (await js('__sticky.active()')).id === top);
+
     console.log('Typing like a text editor');
     const first = M.lineOrder(boards()[0])[1];
     await js(`__sticky.focusLine(${JSON.stringify(first)})`);

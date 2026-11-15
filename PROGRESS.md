@@ -13,11 +13,17 @@
 
 ## Active Follow-ups
 
+- Mac app: add Enter/↓ in the sticker name → first heading (creating one on an empty sticker) and ↑ on the first line → name, to match the Windows app.
+
 - Windows version: try it on a real Windows PC (`windows/README.md`); later: a GitHub Actions build of the installer, a `v1.0.0` release, optional code signing.
 - UI-only behavior (focus, scrolling, window levels) is not covered by `./test.sh`; Mert checks it by hand.
 - Optional: a read-only WidgetKit widget would need an Xcode project and signing (see [[decisions/0002-native-sticker-windows]]).
 
 ## Recent Changelog
+
+- 2026-11-15: **Windows: sticker name to first line by keyboard, and no more "null".** Enter or ↓ in the sticker's name moves the cursor to the first heading; on a sticker with no headings it creates the first one, so a new sticker can be filled in without the mouse. ↑ on the first line goes back to the name. Every task row without a folded-subtask hint drew the word "null" (`row.append(null)` in `taskRow`); the hint is now appended only when present. Four new smoke checks (27 total). The Mac app does not have the name → first line keys yet.
+
+- 2026-11-15: **Windows: `npm install` works on Node 26.** First run on a real Windows PC (Node 26.13, npm 11.20): `npm test` and `npm run smoke` pass and the app starts, but Electron 33's install step (`extract-zip` 2.0.1) unpacked one file and exited without an error, so `electron.exe` was missing. A `postinstall` script, `windows/scripts/ensure-electron.js`, now checks for the binary and, if it is missing, unpacks the same checksum-verified download with the system `tar`/`unzip`. Verified with a clean `npm install`. Still open: `npm run dist` has not produced an installer on this PC yet.
 
 - 2026-11-09: **Windows version in the repo.** The Electron app in `windows/` passes `npm test` (13) and `npm run smoke` (23 end-to-end checks with hidden windows), now has subtask folding with the hidden count, wrapping titles/headings (auto-growing textareas), and one-sticker reopen from the tray. Setup guide for a Windows PC in `windows/README.md`; ADR [[decisions/0003-electron-for-windows]]; `.gitattributes` keeps LF line endings on Windows checkouts.
 - 2026-10-31: **Smoother opening of full stickers.** (1) The width measurement no longer wraps the whole list: a background `GeometryReader` stores a rounded width in `@State`, so height changes (opening, dragging) don't re-lay out every row. (2) A collapsed sticker keeps its rows alive but hidden (zero height), so expanding doesn't build every text field mid-animation; focus is cleared on collapse. (3) Collapse/expand uses a non-blocking `NSAnimationContext` animator (0.18 s, ease-in-out).

@@ -79,7 +79,10 @@ function taskRow(task, depth) {
   note.dataset.note = task.id;
   note.addEventListener('mouseenter', () => { note.placeholder = 'note'; });
   note.addEventListener('mouseleave', () => { note.placeholder = ''; });
-  row.append(title, hint ? el('span', { className: 'hint', textContent: hint }) : null, add, note);
+  row.append(title);
+  // `append(null)` would draw the word "null", so the hint is only added when there is one.
+  if (hint) row.append(el('span', { className: 'hint', textContent: hint }));
+  row.append(add, note);
   wrap.append(row);
   const visible = task.collapsed ? [] : task.children.filter((c) => !(board.hideDone && c.done));
   if (visible.length) {
@@ -172,6 +175,21 @@ linesEl.addEventListener('input', (e) => {
 
 nameEl.addEventListener('input', () => { board.name = nameEl.value; document.title = board.name || 'Untitled'; save(); });
 
+// Enter or ↓ in the sticker's name goes to the first line below; an empty sticker gets its
+// first heading, so a new sticker can be filled in without the mouse.
+nameEl.addEventListener('keydown', (e) => {
+  if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+  if (e.key !== 'Enter' && e.key !== 'ArrowDown') return;
+  if (board.collapsedSticker) return;
+  e.preventDefault();
+  const first = M.lineOrder(board)[0];
+  if (first) return focusLine(first);
+  const section = M.newSection();
+  board.sections.push(section);
+  render(section.id);
+  save(true);
+});
+
 linesEl.addEventListener('focusout', (e) => {
   if (!e.target.dataset || !e.target.dataset.id) return;
   setTimeout(() => { if (sortAfterLeaving()) rerenderKeepingFocus(); }, 0);
@@ -201,6 +219,14 @@ linesEl.addEventListener('keydown', (e) => {
     save(true);
   } else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && plain && !e.shiftKey) {
     const target = order[position + (e.key === 'ArrowUp' ? -1 : 1)];
+    if (!target && e.key === 'ArrowUp' && position === 0) {
+      // ↑ on the first line goes back up to the sticker's name.
+      e.preventDefault();
+      nameEl.focus();
+      nameEl.setSelectionRange(nameEl.value.length, nameEl.value.length);
+      if (sortAfterLeaving()) render();
+      return;
+    }
     if (!target) return;
     e.preventDefault();
     const column = M.caretTarget(input.selectionStart, input.value.length, stickyLine === id ? stickyColumn : null);
