@@ -138,6 +138,7 @@ function createWindow(board, index) {
     fullscreenable: false,
     backgroundColor: M.background(board),
     title: board.name || 'Untitled',
+    icon: path.join(__dirname, '..', 'assets', 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: false },
   });
   win.removeMenu();
@@ -499,6 +500,7 @@ function stickerList() {
 }
 
 function trayIcon() {
+  // Electron also picks up tray@1.25x.png … tray@3x.png next to it for scaled displays.
   return nativeImage.createFromPath(path.join(__dirname, '..', 'assets', 'tray.png'));
 }
 
