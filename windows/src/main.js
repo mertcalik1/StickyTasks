@@ -144,6 +144,8 @@ function defaultBounds(index) {
   return { x: area.x + 24 + col * 380 + row * 30, y: area.y + 24 + row * 30, width: 360, height: 520 };
 }
 
+const APP_ID = 'com.mertcalik.stickytasks';
+
 function createWindow(board, index) {
   const areas = screen.getAllDisplays().map((d) => d.workArea);
   const b = M.usableBounds(bounds[board.id], areas) || defaultBounds(index);
@@ -161,6 +163,15 @@ function createWindow(board, index) {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true },
   });
   win.removeMenu();
+  // Name the taskbar entry "StickyTasks" even when running from source, where the
+  // program file itself carries the runtime's name.
+  if (process.platform === 'win32') {
+    win.setAppDetails({
+      appId: APP_ID,
+      relaunchDisplayName: 'StickyTasks',
+      relaunchCommand: app.isPackaged ? `"${process.execPath}"` : `"${process.execPath}" "${app.getAppPath()}"`,
+    });
+  }
   // A sticker only ever shows sticker.html: a dropped file or a link must not replace it.
   win.webContents.on('will-navigate', (event) => event.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -533,7 +544,7 @@ function stickerList() {
 }
 
 function trayIcon() {
-  // Electron also picks up tray@1.25x.png … tray@3x.png next to it for scaled displays.
+  // The tray also picks up tray@1.25x.png … tray@3x.png next to it for scaled displays.
   return nativeImage.createFromPath(path.join(__dirname, '..', 'assets', 'tray.png'));
 }
 
@@ -546,7 +557,7 @@ function refreshTray() {
     ...stickerList(),
     { type: 'separator' },
     { label: 'Import Text…', click: () => runCommand('importText') },
-    // Only the installed app can start at login; from source this would register bare Electron.
+    // Only the installed app can start at login; from source this would register the bare runtime.
     { label: 'Launch at Login', type: 'checkbox', enabled: app.isPackaged, checked: app.getLoginItemSettings().openAtLogin,
       click: () => runCommand('launchAtLogin') },
     { type: 'separator' },
@@ -601,7 +612,7 @@ app.on('before-quit', () => { quitting = true; saveNow(); });
 app.on('window-all-closed', () => { /* stickers can all be hidden; keep running in the tray */ });
 
 app.whenReady().then(() => {
-  app.setAppUserModelId('com.mertcalik.stickytasks');
+  app.setAppUserModelId(APP_ID);
   load();
   if (!SMOKE) {
     tray = new Tray(trayIcon());

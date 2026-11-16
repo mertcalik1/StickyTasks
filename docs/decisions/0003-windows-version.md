@@ -1,4 +1,4 @@
-# 0003 - Electron for the Windows Version
+# 0003 - The Windows Version
 
 ## Context
 

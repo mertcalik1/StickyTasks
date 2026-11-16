@@ -4,7 +4,7 @@
 
 - Project name: `StickyTasks`
 - Purpose: sticky-note checklist app for macOS and Windows — desktop stickers with headed sections of checkbox tasks and subtasks, edited in place (no main window).
-- Primary stack/runtime: Mac app — Swift 6 toolchain in Swift 5 mode, AppKit + SwiftUI, macOS 14+, Apple silicon, built with `swiftc` (no Xcode project). Windows app — Electron + Node.js in `windows/` (see [[decisions/0003-electron-for-windows]]).
+- Primary stack/runtime: Mac app — Swift 6 toolchain in Swift 5 mode, AppKit + SwiftUI, macOS 14+, Apple silicon, built with `swiftc` (no Xcode project). Windows app — Electron + Node.js in `windows/` (see [[decisions/0003-windows-version]]).
 - Owner/context: Mert
 
 ## Must-follow constraints

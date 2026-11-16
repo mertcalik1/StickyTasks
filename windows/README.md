@@ -1,6 +1,6 @@
 # StickyTasks for Windows
 
-The Windows version of StickyTasks, built with Electron. It has the same stickers, checkbox
+The Windows version of StickyTasks. It has the same stickers, checkbox
 tasks, Smart Sort, folding, fonts, colors and text export/import as the Mac app, and reads the
 same `boards.json` format.
 
@@ -59,6 +59,8 @@ Either:
   click **More info ▸ Run anyway**.
 - "On Desktop" stickers on Windows are ordinary windows that aren't kept on top; Windows has no
   desktop-level window like macOS.
-- Electron itself (about 120 MB) is downloaded the first time you run `npm start` or
+- The app's runtime (about 120 MB) is downloaded the first time you run `npm start` or
   `npm run smoke` after `npm install`, so the first start takes a little longer.
+- Run from source, Task Manager lists the app under its runtime's name (`electron.exe`); the
+  taskbar says StickyTasks. The installed app is `StickyTasks.exe` everywhere.
 - The Mac app (`Sources/`, `build.sh`, `test.sh`) only builds on a Mac.
