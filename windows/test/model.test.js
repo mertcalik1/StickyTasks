@@ -137,3 +137,17 @@ test('clicking the app icon opens one sticker, not all', () => {
   boards[1].stickyVisible = true;
   assert.strictEqual(M.reopenTarget(boards, 'c'), null, 'open stickers just come forward');
 });
+
+test('a saved window position off every screen is not used', () => {
+  const screens = [{ x: 0, y: 0, width: 2560, height: 1392 }];
+  const saved = { x: 100, y: 200, width: 360, height: 487 };
+  assert.deepStrictEqual(M.usableBounds(saved, screens), saved);
+  assert.deepStrictEqual(M.usableBounds({ ...saved, x: -5 }, screens), { ...saved, x: -5 });
+  assert.strictEqual(M.usableBounds({ ...saved, x: 3000 }, screens), null); // on a monitor that is gone
+  assert.strictEqual(M.usableBounds({ ...saved, y: 1390 }, screens), null); // title below the screen
+  assert.strictEqual(M.usableBounds({ ...saved, x: -340 }, screens), null); // only a sliver left
+  assert.deepStrictEqual(M.usableBounds({ ...saved, x: 3000 }, [...screens, { x: 2560, y: 0, width: 1920, height: 1040 }]), { ...saved, x: 3000 });
+  for (const bad of [null, undefined, 'x', {}, { x: 'a', y: 0, width: 1, height: 1 }, { x: 0, y: 0, width: 0, height: 10 }]) {
+    assert.strictEqual(M.usableBounds(bad, screens), null);
+  }
+});

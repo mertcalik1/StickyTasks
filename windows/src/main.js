@@ -32,11 +32,17 @@ function readJSON(name, fallback) {
   try {
     return JSON.parse(fs.readFileSync(file(name), 'utf8'));
   } catch (err) {
-    if (err.code !== 'ENOENT' && name === 'boards.json') {
-      // Keep an unreadable file instead of overwriting it.
-      fs.renameSync(file(name), file(`boards-backup-${Date.now()}.json`));
-    }
+    if (err.code !== 'ENOENT' && name === 'boards.json') keepAside(name);
     return fallback;
+  }
+}
+
+/// Keeps an unreadable boards.json as a backup instead of overwriting it.
+function keepAside(name) {
+  try {
+    fs.renameSync(file(name), file(`boards-backup-${Date.now()}.json`));
+  } catch (err) {
+    console.error('Could not back up', name, err.message);
   }
 }
 
@@ -47,11 +53,16 @@ function writeJSON(name, value) {
   fs.renameSync(tmp, file(name));
 }
 
+const isPlainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+
 function load() {
   const saved = readJSON('boards.json', null);
-  boards = Array.isArray(saved) ? saved.map(M.normalizeBoard) : M.sampleBoards();
-  bounds = readJSON('windows.json', {});
-  settings = Object.assign(settings, readJSON('settings.json', {}));
+  if (saved !== null && !Array.isArray(saved)) keepAside('boards.json'); // valid JSON, but not a sticker list
+  boards = Array.isArray(saved) ? saved.filter(isPlainObject).map(M.normalizeBoard) : M.sampleBoards();
+  const savedBounds = readJSON('windows.json', {});
+  bounds = isPlainObject(savedBounds) ? savedBounds : {};
+  const savedSettings = readJSON('settings.json', {});
+  if (isPlainObject(savedSettings)) Object.assign(settings, savedSettings);
   for (const b of boards) if (b.smartSort) M.applySmartSort(b);
   if (boards.length === 0) boards.push(newBoard());
   if (!boards.some((b) => b.stickyVisible)) boards[0].stickyVisible = true;
@@ -64,9 +75,16 @@ function scheduleSave() {
 }
 function saveNow() {
   clearTimeout(saveTimer);
-  writeJSON('boards.json', boards);
-  writeJSON('windows.json', bounds);
-  writeJSON('settings.json', settings);
+  try {
+    writeJSON('boards.json', boards);
+    writeJSON('windows.json', bounds);
+    writeJSON('settings.json', settings);
+  } catch (err) {
+    // Antivirus or a sync tool can hold the file for a moment on Windows; everything is
+    // still in memory, so try again shortly instead of stopping the app with an error.
+    console.error('Could not save:', err.message);
+    if (!quitting) saveTimer = setTimeout(saveNow, 2000);
+  }
 }
 
 // ---- Boards ----------------------------------------------------------------
@@ -127,7 +145,8 @@ function defaultBounds(index) {
 }
 
 function createWindow(board, index) {
-  const b = bounds[board.id] || defaultBounds(index);
+  const areas = screen.getAllDisplays().map((d) => d.workArea);
+  const b = M.usableBounds(bounds[board.id], areas) || defaultBounds(index);
   const win = new BrowserWindow({
     ...b,
     minWidth: 220,
@@ -139,9 +158,12 @@ function createWindow(board, index) {
     backgroundColor: M.background(board),
     title: board.name || 'Untitled',
     icon: path.join(__dirname, '..', 'assets', 'icon.png'),
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: false },
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true },
   });
   win.removeMenu();
+  // A sticker only ever shows sticker.html: a dropped file or a link must not replace it.
+  win.webContents.on('will-navigate', (event) => event.preventDefault());
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.loadFile(path.join(__dirname, 'sticker.html'), { query: { id: board.id, smoke: SMOKE ? '1' : '0' } });
   if (!SMOKE) win.once('ready-to-show', () => win.showInactive());
   win.on('focus', () => { lastActive = board.id; });
@@ -219,7 +241,12 @@ async function exportText(id) {
     defaultPath: M.fileName(board.name),
     filters: [{ name: 'Markdown checklist', extensions: ['md'] }, { name: 'Text', extensions: ['txt'] }],
   });
-  if (!canceled && filePath) fs.writeFileSync(filePath, M.exportText(board), 'utf8');
+  if (canceled || !filePath) return;
+  try {
+    fs.writeFileSync(filePath, M.exportText(board), 'utf8');
+  } catch (err) {
+    dialog.showErrorBox('Could not export the sticker', err.message);
+  }
 }
 
 async function importText() {
@@ -229,7 +256,13 @@ async function importText() {
     filters: [{ name: 'Text', extensions: ['md', 'txt', 'markdown'] }, { name: 'All files', extensions: ['*'] }],
   });
   if (canceled) return;
-  for (const p of filePaths) importSticker(fs.readFileSync(p, 'utf8'), path.parse(p).name);
+  for (const p of filePaths) {
+    try {
+      importSticker(fs.readFileSync(p, 'utf8'), path.parse(p).name);
+    } catch (err) {
+      dialog.showErrorBox(`Could not import ${path.basename(p)}`, err.message);
+    }
+  }
 }
 
 function importSticker(text, name) {
@@ -513,7 +546,8 @@ function refreshTray() {
     ...stickerList(),
     { type: 'separator' },
     { label: 'Import Text…', click: () => runCommand('importText') },
-    { label: 'Launch at Login', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin,
+    // Only the installed app can start at login; from source this would register bare Electron.
+    { label: 'Launch at Login', type: 'checkbox', enabled: app.isPackaged, checked: app.getLoginItemSettings().openAtLogin,
       click: () => runCommand('launchAtLogin') },
     { type: 'separator' },
     { label: 'Quit StickyTasks', click: () => runCommand('quit') },

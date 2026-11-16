@@ -17,9 +17,18 @@ const nameEl = $('#name');
 let saveTimer = null;
 function save(now = false) {
   clearTimeout(saveTimer);
+  saveTimer = null;
   if (now) window.sticky.save(board);
-  else saveTimer = setTimeout(() => window.sticky.save(board), 150);
+  else saveTimer = setTimeout(() => { saveTimer = null; window.sticky.save(board); }, 150);
 }
+
+/// Sends typing that is still waiting to be saved. Called before anything that makes the main
+/// process change this sticker, so its answer can't put back the text from before the typing.
+function flushSave() {
+  if (saveTimer) save(true);
+}
+const command = (name, arg) => { flushSave(); window.sticky.command(name, boardId, arg); };
+const showMenu = () => { flushSave(); window.sticky.showMenu(boardId); };
 
 // ---- Drawing ------------------------------------------------------------------
 
@@ -293,8 +302,8 @@ linesEl.addEventListener('click', (e) => {
 document.addEventListener('contextmenu', (e) => {
   e.preventDefault();
   const row = e.target.closest('.row');
-  if (row && row.dataset.task) window.sticky.rowMenu(boardId, row.dataset.task);
-  else window.sticky.showMenu(boardId);
+  if (row && row.dataset.task) { flushSave(); window.sticky.rowMenu(boardId, row.dataset.task); }
+  else showMenu();
 });
 
 window.sticky.onRowAction((action, taskId) => {
@@ -320,9 +329,9 @@ window.sticky.onRowAction((action, taskId) => {
 
 // ---- Header buttons, shortcuts, colors -----------------------------------------
 
-$('#menu').addEventListener('click', () => window.sticky.showMenu(boardId));
-$('#close').addEventListener('click', () => window.sticky.command('hideSticker', boardId));
-$('#collapse').addEventListener('click', () => window.sticky.command('collapse', boardId));
+$('#menu').addEventListener('click', showMenu);
+$('#close').addEventListener('click', () => command('hideSticker'));
+$('#collapse').addEventListener('click', () => command('collapse'));
 
 const SHORTCUTS = {
   'ctrl+n': 'newSticker', 'ctrl+shift+n': 'newHeading', 'ctrl+o': 'importText', 'ctrl+e': 'exportText',
@@ -339,12 +348,12 @@ document.addEventListener('keydown', (e) => {
   const combo = ['ctrl', e.altKey && 'alt', e.shiftKey && 'shift', key].filter(Boolean).join('+');
   if (/^ctrl\+[1-7]$/.test(combo)) {
     e.preventDefault();
-    return window.sticky.command('color', boardId, M.COLOR_ORDER[Number(key) - 1]);
+    return command('color', M.COLOR_ORDER[Number(key) - 1]);
   }
   const name = SHORTCUTS[combo];
   if (!name) return;
   e.preventDefault();
-  window.sticky.command(name, boardId);
+  command(name);
 }, true);
 
 const picker = $('#colorPicker');
@@ -356,7 +365,7 @@ window.sticky.onPickColor((kind) => {
 });
 picker.addEventListener('input', () => {
   const hex = picker.value.toUpperCase();
-  window.sticky.command(pickerKind === 'text' ? 'customTextColor' : 'customColor', boardId, hex);
+  command(pickerKind === 'text' ? 'customTextColor' : 'customColor', hex);
 });
 
 // ---- Start ----------------------------------------------------------------------

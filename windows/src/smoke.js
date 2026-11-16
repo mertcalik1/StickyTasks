@@ -95,6 +95,9 @@ module.exports = async function smoke({ app, windows, boards, runCommand, sticke
     check('a long title wraps onto more lines', heightAfter > heightBefore * 1.5);
     await js('__sticky.type("satır\\nkırılması")');
     check('a line break in a title becomes a space', (await js('document.activeElement.value')) === 'satır kırılması');
+    await js('__sticky.type("hızlı yazı"); __sticky.key("i", { ctrlKey: true })');
+    await wait(300);
+    check('typing right before a shortcut is kept', (await js('document.activeElement.value')) === 'hızlı yazı' && boards()[0].italic === true);
 
     console.log('Menus and commands');
     let menusOk = true;
@@ -134,6 +137,10 @@ module.exports = async function smoke({ app, windows, boards, runCommand, sticke
     app.emit('before-quit');
     const saved = JSON.parse(fs.readFileSync(file('boards.json'), 'utf8'));
     check('everything is saved to boards.json', saved.length === before + 1 && saved[0].bold === true);
+    // What dropping a file on the sticker does: go to that file.
+    await js('location.href = new URL("sticker.css", location.href).href; 0');
+    await wait(200);
+    check('a sticker window cannot be navigated away', win.webContents.getURL().includes('sticker.html'));
     check('no errors in the sticker window', errors.length === 0);
     if (errors.length) console.log(errors.join('\n'));
   } catch (err) {

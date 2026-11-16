@@ -287,6 +287,20 @@
     return boards.some((b) => b.id === lastActive) ? lastActive : boards[0].id;
   }
 
+  /// A saved window position is used only if enough of it is still on a screen to grab
+  /// (the monitor it was on may be gone). `areas` are the displays' work areas.
+  function usableBounds(saved, areas) {
+    const ok = saved && ['x', 'y', 'width', 'height'].every((k) => Number.isFinite(saved[k]));
+    if (!ok || saved.width < 1 || saved.height < 1) return null;
+    const grabbable = areas.some((a) => {
+      const overlapX = Math.min(saved.x + saved.width, a.x + a.width) - Math.max(saved.x, a.x);
+      // The title strip (top 40 px) is what the sticker is dragged by.
+      const overlapY = Math.min(saved.y + 40, a.y + a.height) - Math.max(saved.y, a.y);
+      return overlapX >= 60 && overlapY >= 20;
+    });
+    return grabbable ? { x: saved.x, y: saved.y, width: saved.width, height: saved.height } : null;
+  }
+
   /// ↑/↓ keep the caret column, remembering it across consecutive moves.
   function caretTarget(caret, length, sticky) {
     if (sticky != null && caret === Math.min(sticky, length)) return sticky;
@@ -399,7 +413,7 @@
     uuid, now2001, COLORS, COLOR_LABELS, COLOR_ORDER, FONT_STYLES, LEVELS, FONT_SIZES, BASE_FONT_SIZE,
     newTask, newSection, defaultBoard, normalizeBoard, background,
     numbersIn, baseName, smartOrdered, applySmartSort,
-    oneLine, descendantCount, foldedHint, reopenTarget,
+    oneLine, descendantCount, foldedHint, reopenTarget, usableBounds,
     lineOrder, locate, findSection, lineTitle, setLineTitle, canRemoveLine, removeLine, insertLineAfter,
     indentTask, outdentTask, moveTask, setDone, clearCompleted, caretTarget, caretPlace,
     exportText, parseText, fileName, copyAppearance, sampleBoards,
