@@ -22,6 +22,7 @@ let tray = null;
 let lastActive = null;
 let copiedStyle = null;
 let quitting = false;
+let installedFonts = []; // font families, filled in by loadFonts
 const levelBeforeFloat = new Map();
 
 // ---- Saving ----------------------------------------------------------------
@@ -378,6 +379,7 @@ function runCommand(name, id = activeId(), arg) {
     case 'smartSort': return toggle('smartSort');
     case 'clearCompleted': return update(id, M.clearCompleted);
     case 'fontStyle': return update(id, (b) => { b.fontStyle = arg; b.customFontName = null; });
+    case 'customFont': return update(id, (b) => { b.customFontName = arg; });
     case 'bold': case 'italic': case 'underline': case 'strikethrough': case 'outline': return toggle(name);
     case 'bigger': return update(id, (b) => steps(b, 1));
     case 'smaller': return update(id, (b) => steps(b, -1));
@@ -426,12 +428,34 @@ function showHelp(id) {
       '• Type like in a text editor: Enter adds a line, Backspace on an empty line removes it, ↑/↓ move between lines.',
       '• Tab makes a line a subtask of the one above; Shift+Tab moves it back out.',
       '• Right-click a sticker\'s title (or click ⋯) for File, Edit, Font, Color and Window menus.',
+      '• Right-click a heading or a task to add, move or delete it.',
       '• Hidden stickers come back from the tray icon.',
     ].join('\n'),
   });
 }
 
 // ---- Menus ---------------------------------------------------------------
+
+/// Reads the installed fonts once, through a sticker window (Chromium lists them; Node can't).
+async function loadFonts(win) {
+  if (installedFonts.length) return;
+  try {
+    installedFonts = await win.webContents.executeJavaScript('queryLocalFonts().then((f) => f.map((x) => x.family))', true);
+  } catch (err) {
+    console.error('Could not list the installed fonts:', err.message); // the menu keeps the built-in styles
+  }
+}
+
+function fontMenu(b) {
+  // Checkbox items, not radio: a radio group always checks one, even when no item applies.
+  const font = (name) => ({ label: name.replace(/&/g, '&&'), type: 'checkbox', checked: b.customFontName === name,
+    click: () => runCommand('customFont', b.id, name) });
+  const groups = M.fontGroups(installedFonts);
+  return [
+    ...(b.customFontName ? [font(b.customFontName)] : []),
+    { label: 'All Fonts', enabled: groups.length > 0, submenu: groups.map(([letter, names]) => ({ label: letter, submenu: names.map(font) })) },
+  ];
+}
 
 /// The sticker's menu (⋯ button / right-click), laid out like the Mac app's menu bar.
 function stickerMenuTemplate(id) {
@@ -468,7 +492,8 @@ function stickerMenuTemplate(id) {
       check('Smart Sort', 'smartSort', b.smartSort),
     ] },
     { label: 'Font', submenu: [
-      ...Object.entries(M.FONT_STYLES).map(([key, f]) => radio(f.label, 'fontStyle', key, b.fontStyle === key)),
+      ...Object.entries(M.FONT_STYLES).map(([key, f]) => check(f.label, 'fontStyle', !b.customFontName && b.fontStyle === key, { arg: key })),
+      ...fontMenu(b),
       { type: 'separator' },
       check('Bold', 'bold', b.bold, hint('Ctrl+B')),
       check('Italic', 'italic', b.italic, hint('Ctrl+I')),
@@ -579,8 +604,10 @@ ipcMain.on('board:save', (_e, board) => {
 
 ipcMain.on('command', (_e, name, id, arg) => runCommand(name, id, arg));
 
-ipcMain.on('menu', (event, id) => {
+ipcMain.on('menu', async (event, id) => {
   const win = BrowserWindow.fromWebContents(event.sender);
+  await loadFonts(win);
+  if (win.isDestroyed()) return;
   Menu.buildFromTemplate(stickerMenuTemplate(id)).popup({ window: win });
 });
 
@@ -599,6 +626,39 @@ ipcMain.on('rowMenu', (event, id, taskId) => {
     { type: 'separator' },
     { label: 'Delete', click: send('delete') },
   ]).popup({ window: win });
+});
+
+/// A heading's own menu, the same as on the Mac.
+function headingMenuTemplate(id, sectionId, send) {
+  const section = boardById(id) && M.findSection(boardById(id), sectionId);
+  if (!section) return [];
+  const item = (label, action) => ({ label, click: () => send(action, sectionId) });
+  return [
+    item('Add Task', 'addTask'),
+    item('Clear Completed', 'clearCompleted'),
+    { type: 'separator' },
+    item('Move Up', 'moveUp'),
+    item('Move Down', 'moveDown'),
+    { type: 'separator' },
+    { label: 'Delete Heading', click: () => {
+      if (section.items.length && !confirmDeleteHeading(id, section)) return;
+      send('delete', sectionId);
+    } },
+  ];
+}
+
+function confirmDeleteHeading(id, section) {
+  return dialog.showMessageBoxSync(windows.get(id), {
+    type: 'warning', buttons: ['Delete', 'Cancel'], defaultId: 1, cancelId: 1,
+    message: `Delete ${section.title ? `“${section.title}”` : 'this heading'}?`,
+    detail: 'All of its tasks will be deleted too.',
+  }) === 0;
+}
+
+ipcMain.on('headingMenu', (event, id, sectionId) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  const send = (action, target) => event.sender.send('headingAction', action, target);
+  Menu.buildFromTemplate(headingMenuTemplate(id, sectionId, send)).popup({ window: win });
 });
 
 // ---- Start-up -------------------------------------------------------------------
@@ -629,7 +689,7 @@ app.whenReady().then(() => {
   if (SMOKE) {
     // Never hang: a smoke file that fails to load is a failed run.
     try {
-      require('./smoke')({ app, windows, boards: () => boards, runCommand, stickerMenuTemplate, M, file });
+      require('./smoke')({ app, windows, boards: () => boards, runCommand, stickerMenuTemplate, headingMenuTemplate, loadFonts, M, file });
     } catch (err) {
       console.log('  FAIL smoke test could not start:', err);
       app.exit(1);

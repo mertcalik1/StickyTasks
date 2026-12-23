@@ -2,7 +2,7 @@
 // checks typing, menus and saving end to end, then exits (code 1 on any failure).
 const fs = require('fs');
 
-module.exports = async function smoke({ app, windows, boards, runCommand, stickerMenuTemplate, M, file }) {
+module.exports = async function smoke({ app, windows, boards, runCommand, stickerMenuTemplate, headingMenuTemplate, loadFonts, M, file }) {
   let failures = 0;
   const errors = [];
   const check = (label, ok) => {
@@ -99,7 +99,46 @@ module.exports = async function smoke({ app, windows, boards, runCommand, sticke
     await wait(300);
     check('typing right before a shortcut is kept', (await js('document.activeElement.value')) === 'hızlı yazı' && boards()[0].italic === true);
 
+    console.log('Heading menu');
+    const sections = () => boards()[0].sections;
+    const choose = async (sectionId, label) => {
+      const send = (action, target) => win.webContents.send('headingAction', action, target);
+      headingMenuTemplate(id, sectionId, send).find((i) => i.label === label).click();
+      await wait(200);
+    };
+    const [one, two] = sections().map((s) => s.id);
+    await choose(one, 'Move Down');
+    check('Move Down swaps a heading with the next one', sections()[0].id === two && sections()[1].id === one);
+    await choose(one, 'Move Up');
+    check('Move Up brings it back', sections()[0].id === one && sections()[1].id === two);
+    const taskCount = sections()[1].items.length;
+    await choose(two, 'Add Task');
+    const added = sections()[1].items[taskCount];
+    check('Add Task adds a line at the end and moves the cursor there', !!added && (await js('__sticky.active()')).id === added.id);
+    await js(`document.querySelector('.row[data-task="${added.id}"] .check').click()`);
+    await wait(200);
+    await choose(two, 'Clear Completed');
+    check('Clear Completed removes only the done tasks', sections()[1].items.length === taskCount);
+    await js('document.querySelector("#addHeading").click()');
+    await wait(200);
+    const extra = sections()[2].id;
+    await choose(extra, 'Delete Heading');
+    check('Delete Heading removes the heading', sections().length === 2 && !M.findSection(boards()[0], extra));
+
     console.log('Menus and commands');
+    await loadFonts(win);
+    const fontItems = () => stickerMenuTemplate(id).find((m) => m.label === 'Font').submenu;
+    const allFonts = fontItems().find((m) => m.label === 'All Fonts').submenu;
+    check('the Font menu lists the installed fonts', allFonts.length > 0);
+    const picked = allFonts[0].submenu[0];
+    picked.click();
+    await wait(200);
+    check('picking an installed font changes the sticker', boards()[0].customFontName !== null
+      && (await js('getComputedStyle(document.body).fontFamily')).includes(boards()[0].customFontName));
+    check('only the picked font is checked', fontItems().filter((m) => m.checked && m.label === picked.label).length === 1
+      && !fontItems().find((m) => m.label === 'System').checked);
+    fontItems().find((m) => m.label === 'Serif').click();
+    check('a built-in style replaces the picked font', boards()[0].customFontName === null && boards()[0].fontStyle === 'serif');
     let menusOk = true;
     for (const b of boards()) {
       try { require('electron').Menu.buildFromTemplate(stickerMenuTemplate(b.id)); } catch (err) { menusOk = false; errors.push(String(err)); }

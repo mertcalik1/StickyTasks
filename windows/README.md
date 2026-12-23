@@ -33,7 +33,7 @@ same `boards.json` format.
 
    Stickers appear on the desktop and a StickyTasks icon appears in the system tray (bottom-right,
    possibly under the `^` arrow). Right-click a sticker's title (or click `⋯`) for the
-   File / Edit / Font / Color / Window menus.
+   File / Edit / Font / Color / Window menus. Right-click a heading or a task for its own menu.
 
 ## Everyday commands (run inside `StickyTasks\windows`)
 

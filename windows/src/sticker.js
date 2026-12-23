@@ -37,7 +37,8 @@ function applyStyle() {
   const font = M.FONT_STYLES[board.fontStyle] || M.FONT_STYLES.system;
   root.setProperty('--bg', M.background(board));
   root.setProperty('--ink', board.textColor || '#000');
-  root.setProperty('--font', board.customFontName ? `"${board.customFontName}", ${font.css}` : font.css);
+  const custom = board.customFontName && String(board.customFontName).replace(/["\\]/g, '\\$&');
+  root.setProperty('--font', custom ? `"${custom}", ${font.css}` : font.css);
   root.setProperty('--size', `${board.fontSize}px`);
   root.setProperty('--kern', `${board.kern}px`);
   root.setProperty('--indent', `${board.fontSize + 8}px`);
@@ -115,7 +116,9 @@ function render(focusId = null, caret = null) {
     heading.dataset.id = section.id;
     const add = el('button', { className: 'add', textContent: '+', title: 'Add task', tabIndex: -1 });
     add.dataset.action = 'addTask';
-    head.append(chevron, heading, add);
+    const more = el('button', { className: 'add', textContent: '⋯', title: 'Heading menu (or right-click)', tabIndex: -1 });
+    more.dataset.action = 'headingMenu';
+    head.append(chevron, heading, add, more);
     sec.append(head);
     if (!section.collapsed) {
       const items = el('div', { className: 'items' });
@@ -289,20 +292,28 @@ linesEl.addEventListener('click', (e) => {
     section.collapsed = !section.collapsed;
     rerenderKeepingFocus();
   } else if (action === 'addTask') {
-    const section = M.findSection(board, sectionId);
-    const task = M.newTask();
-    section.items.push(task);
-    section.collapsed = false;
-    render(task.id);
+    addTask(M.findSection(board, sectionId));
+  } else if (action === 'headingMenu') {
+    return showHeadingMenu(sectionId);
   } else return;
   save(true);
 });
 
-// Right-click a task for its own small menu; anywhere else for the sticker menu.
+function addTask(section) {
+  const task = M.newTask();
+  section.items.push(task);
+  section.collapsed = false;
+  render(task.id);
+}
+
+const showHeadingMenu = (sectionId) => { flushSave(); window.sticky.headingMenu(boardId, sectionId); };
+
+// Right-click a task or a heading for its own small menu; anywhere else for the sticker menu.
 document.addEventListener('contextmenu', (e) => {
   e.preventDefault();
   const row = e.target.closest('.row');
   if (row && row.dataset.task) { flushSave(); window.sticky.rowMenu(boardId, row.dataset.task); }
+  else if (row && row.dataset.section) showHeadingMenu(row.dataset.section);
   else showMenu();
 });
 
@@ -322,6 +333,19 @@ window.sticky.onRowAction((action, taskId) => {
     rerenderKeepingFocus();
   } else if (action === 'delete') {
     M.removeLine(board, taskId);
+    rerenderKeepingFocus();
+  }
+  save(true);
+});
+
+window.sticky.onHeadingAction((action, sectionId) => {
+  const section = M.findSection(board, sectionId);
+  if (!section) return;
+  if (action === 'addTask') addTask(section);
+  else {
+    if (action === 'clearCompleted') M.clearSection(section);
+    else if (action === 'moveUp' || action === 'moveDown') M.moveSection(board, sectionId, action === 'moveUp' ? -1 : 1);
+    else if (action === 'delete') M.removeLine(board, sectionId);
     rerenderKeepingFocus();
   }
   save(true);

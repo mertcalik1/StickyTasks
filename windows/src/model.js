@@ -81,6 +81,7 @@
     if (!COLORS[b.color]) b.color = d.color;
     if (!FONT_STYLES[b.fontStyle]) b.fontStyle = 'system';
     if (!LEVELS[b.level]) b.level = 'desktop';
+    if (typeof b.customFontName !== 'string') b.customFontName = null;
     if (raw && raw.createdAt === undefined) b.createdAt = -63114076800; // distant past
     if (b.wide && !(raw && 'kern' in raw)) b.kern = b.fontSize * 0.12;
     b.wide = false;
@@ -270,14 +271,38 @@
     [t.list[t.index], t.list[j]] = [t.list[j], t.list[t.index]];
   }
 
+  function moveSection(board, id, offset) {
+    const i = board.sections.findIndex((s) => s.id === id);
+    const j = i + offset;
+    if (i < 0 || j < 0 || j >= board.sections.length) return;
+    [board.sections[i], board.sections[j]] = [board.sections[j], board.sections[i]];
+  }
+
   function setDone(task, done) {
     task.done = done;
     task.children.forEach((c) => setDone(c, done));
   }
 
-  function clearCompleted(board) {
+  function clearSection(section) {
     const prune = (items) => items.filter((t) => !t.done).map((t) => ({ ...t, children: prune(t.children) }));
-    board.sections.forEach((s) => { s.items = prune(s.items); });
+    section.items = prune(section.items);
+  }
+
+  function clearCompleted(board) {
+    board.sections.forEach(clearSection);
+  }
+
+  /// Installed fonts for the Font menu, by first letter: [['A', ['Arial', …]], …]; others under "#".
+  function fontGroups(families) {
+    const groups = new Map();
+    for (const name of [...new Set(families)].sort((a, b) => a.localeCompare(b))) {
+      if (!name || name.startsWith('@')) continue; // "@…" are sideways copies for vertical text
+      const first = name[0].normalize('NFD')[0].toUpperCase();
+      const key = /\p{L}/u.test(first) ? first : '#';
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(name);
+    }
+    return [...groups];
   }
 
   /// Clicking the app/tray icon: open stickers come forward (null); if all are hidden, only
@@ -415,7 +440,7 @@
     numbersIn, baseName, smartOrdered, applySmartSort,
     oneLine, descendantCount, foldedHint, reopenTarget, usableBounds,
     lineOrder, locate, findSection, lineTitle, setLineTitle, canRemoveLine, removeLine, insertLineAfter,
-    indentTask, outdentTask, moveTask, setDone, clearCompleted, caretTarget, caretPlace,
+    indentTask, outdentTask, moveTask, moveSection, setDone, clearSection, clearCompleted, fontGroups, caretTarget, caretPlace,
     exportText, parseText, fileName, copyAppearance, sampleBoards,
   };
 });

@@ -151,3 +151,26 @@ test('a saved window position off every screen is not used', () => {
     assert.strictEqual(M.usableBounds(bad, screens), null);
   }
 });
+
+test('heading menu: move and clear completed', () => {
+  const b = M.normalizeBoard({ sections: [
+    { title: 'A', items: [{ title: 'x', done: true }, { title: 'y', children: [{ title: 'z', done: true }] }] },
+    { title: 'B', items: [{ title: 'w', done: true }] },
+  ] });
+  const [a, c] = b.sections;
+  M.moveSection(b, a.id, -1); // already first: nothing happens
+  assert.deepStrictEqual(b.sections.map((s) => s.title), ['A', 'B']);
+  M.moveSection(b, a.id, 1);
+  assert.deepStrictEqual(b.sections.map((s) => s.title), ['B', 'A']);
+  M.moveSection(b, a.id, 1); // already last
+  M.moveSection(b, 'gone', 1);
+  assert.deepStrictEqual(b.sections.map((s) => s.title), ['B', 'A']);
+  M.clearSection(a);
+  assert.deepStrictEqual(a.items.map((t) => [t.title, t.children.length]), [['y', 0]]);
+  assert.strictEqual(c.items.length, 1, 'other headings keep their done tasks');
+});
+
+test('installed fonts are grouped by first letter', () => {
+  assert.deepStrictEqual(M.fontGroups(['Verdana', 'Arial', 'arial black', 'Arial', '@SimSun', '8514oem', 'Éclair', '']),
+    [['#', ['8514oem']], ['A', ['Arial', 'arial black']], ['E', ['Éclair']], ['V', ['Verdana']]]);
+});

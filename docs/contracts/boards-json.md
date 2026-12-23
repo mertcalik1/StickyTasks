@@ -52,7 +52,7 @@ A JSON array of boards:
 - `textColor`: hex; missing means black.
 - `fontStyle`: `system | rounded | serif | mono | marker | noteworthy | chalkboard`.
 - `level`: `desktop | normal | floating`.
-- `customFontName`: PostScript name from the Fonts panel; overrides `fontStyle` when present.
+- `customFontName`: overrides `fontStyle` when present. The Mac app writes the PostScript name from the Fonts panel, the Windows app the family name (e.g. `Segoe UI`). A font the computer doesn't have falls back: to `fontStyle` on Windows, to the system font on the Mac.
 - `kern`: letter spacing in points. The old `wide` flag is read once and converted to `kern`.
 - `createdAt`: seconds since 2001 (Foundation `Date`); older stickers get the distant past.
 - The "Use as Default" appearance is stored separately in `UserDefaults` (`defaultAppearance`), not in this file.

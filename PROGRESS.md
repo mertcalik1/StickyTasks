@@ -15,11 +15,13 @@
 
 - Mac app: add Enter/↓ in the sticker name → first heading (creating one on an empty sticker) and ↑ on the first line → name, to match the Windows app.
 
-- Windows version: try it on a real Windows PC (`windows/README.md`); later: a GitHub Actions build of the installer, a `v1.0.0` release, optional code signing.
+- Windows version, later: a GitHub Actions build of the installer, a `v1.0.0` release, optional code signing.
 - UI-only behavior (focus, scrolling, window levels) is not covered by `./test.sh`; Mert checks it by hand.
 - Optional: a read-only WidgetKit widget would need an Xcode project and signing (see [[decisions/0002-native-sticker-windows]]).
 
 ## Recent Changelog
+
+- 2026-12-22: **Windows: heading menu, any installed font, package updates.** (1) Right-clicking a heading, or its new `⋯` button, opens the Mac's heading menu: Add Task, Clear Completed, Move Up/Down, Delete Heading (asks first when it has tasks). Right-clicking a heading used to open the sticker menu, which is still on the title and `⋯` in the header. (2) **Font ▸ All Fonts** lists every installed font by first letter; the choice is stored in `customFontName` as the family name (see [[contracts/boards-json]]). The list is read once per run with Chromium's `queryLocalFonts`, so a newly installed font shows up after a restart. Font styles are now checkbox items, because a radio group always checks one of them. (3) Electron 45.2.1 → 45.8.2, and `npm audit fix`, which clears the critical `cross-spawn` finding. The 10 that remain (5 high, 5 moderate: `tar`, `plist`, `minimatch`, `semver`) are all in the installer build tooling and wait for a newer `electron-builder`. Tests: 16 unit, 38 smoke checks, which also pass in the packaged app. The installer was tried on a real PC on 2026-12-24: it installs per user, adds the desktop and Start menu shortcuts, opens from them as a single copy, and uninstalls cleanly while keeping the notes.
 
 - 2026-11-16: **Windows: the taskbar says StickyTasks.** Run from source, right-clicking the app in the taskbar showed "Electron" (the name inside the runtime's program file). Each sticker window now sets its taskbar name with `setAppDetails`. The decision record is renamed to [[decisions/0003-windows-version]], and the READMEs no longer name the runtime. What still carries the name and cannot change: the `electron` / `electron-builder` packages in `package.json` and `require('electron')` in the code, and Task Manager's process name when run from source (the installed app is `StickyTasks.exe`).
 
