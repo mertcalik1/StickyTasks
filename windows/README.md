@@ -18,7 +18,6 @@ same `boards.json` format.
    cd StickyTasks\windows
    ```
 
-   The repository is private: Git opens a browser window the first time so you can sign in to GitHub.
 3. **Install the app's packages** (once, and again whenever `package.json` changes):
 
    ```powershell
